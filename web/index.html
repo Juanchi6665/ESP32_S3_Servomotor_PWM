@@ -1,0 +1,159 @@
+<!-- Panel de control (requiere sesión). {{CSS}}, {{JS}} y {{BRAND}} los sustituye
+     tools/build_web.py; los comentarios HTML no se envían. -->
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ServoGate</title><link rel="stylesheet" href="{{CSS}}">
+<script src="{{JS}}" defer></script></head><body><div class="wrap">
+<header class="top">{{BRAND}}
+<span class="pill"><span class="dot" id="dot"></span><span id="link">Conectando…</span></span>
+</header>
+<nav class="tabs" role="tablist">
+<button type="button" role="tab" id="tabControl" aria-selected="true" aria-controls="paneControl">Control</button>
+<button type="button" role="tab" id="tabSchedule" aria-selected="false" aria-controls="paneSchedule">Horario</button>
+<button type="button" role="tab" id="tabSettings" aria-selected="false" aria-controls="paneSettings">Ajustes</button>
+</nav>
+<div class="notice" id="apBanner" role="status" hidden></div>
+
+<section id="paneControl" role="tabpanel">
+<div class="card hero">
+<svg class="gauge" viewBox="0 0 220 220" aria-hidden="true">
+<circle class="g-track" id="gTrack" cx="110" cy="110" r="90" transform="rotate(-90 110 110)"/>
+<circle class="g-arc" id="gArc" cx="110" cy="110" r="90" transform="rotate(-90 110 110)" stroke-dasharray="0 566"/>
+<g id="gTicks"></g>
+<circle class="g-mark-closed" id="gClosed" cx="110" cy="20" r="7"/>
+<circle class="g-mark-open" id="gOpen" cx="110" cy="20" r="7"/>
+<line class="g-needle" id="gNeedle" x1="110" y1="110" x2="110" y2="40"/>
+<circle class="g-hub" cx="110" cy="110" r="9"/>
+</svg>
+<span class="state" id="stateLabel">—</span>
+<span class="angle-now"><span id="angleNow">--</span>° · objetivo <span id="angleTarget">--</span>°</span>
+<div class="legend"><span><i class="lo"></i>Abierto <span id="legOpen">--</span>°</span>
+<span><i class="lc"></i>Cerrado <span id="legClosed">--</span>°</span></div>
+</div>
+
+<div class="actions">
+<button type="button" class="btn btn-primary" id="btnOpen">ABRIR</button>
+<button type="button" class="btn btn-outline" id="btnClose">CERRAR</button>
+</div>
+
+<div class="card">
+<dl class="grid">
+<div><dt>Hora del equipo</dt><dd id="iClock">—</dd></div>
+<div><dt>Próxima acción</dt><dd id="iNext">—</dd></div>
+<div><dt>Alarma (GPIO<span id="iAlarmPin">4</span>)</dt><dd id="iAlarm">—</dd></div>
+<div><dt>Hoy</dt><dd id="iToday">—</dd></div>
+<div class="span"><dt>Última acción</dt><dd id="iLast">—</dd></div>
+</dl>
+</div>
+
+<div class="card">
+<h2>Posición manual</h2>
+<div class="row"><label for="angle">Llevar el servo a</label><span class="big" id="angleValue">--°</span></div>
+<input id="angle" type="range" min="0" max="360" step="1" value="0">
+<div class="scale" id="scale"></div>
+</div>
+</section>
+
+<section id="paneSchedule" role="tabpanel" hidden>
+<div class="card">
+<div class="switch-row"><div><h2>Horario automático</h2></div>
+<span class="switch"><input type="checkbox" id="sEnabled" aria-label="Horario automático activado"><span></span></span></div>
+<div class="two field">
+<div><label for="sOpen">Hora de apertura</label><input type="time" id="sOpen" required></div>
+<div><label for="sClose">Hora de cierre</label><input type="time" id="sClose" required></div>
+</div>
+<label>Días</label>
+<p class="hint">Marca los días en que abre. Si el cierre es antes que la apertura (horario nocturno), cierra a la mañana siguiente.</p>
+<div class="days" id="sDays"></div>
+</div>
+
+<div class="card">
+<h2>Fechas anuladas</h2>
+<p class="hint">Esos días <strong>no se abre</strong> a la hora programada: solo con el botón ABRIR o al quitar la alarma. El cierre programado sí se hace.</p>
+<div class="inline"><div><label for="hDate">Fecha</label><input type="date" id="hDate"></div>
+<button type="button" class="btn btn-small" id="hAdd">Añadir</button></div>
+<ul class="chips" id="hList"></ul>
+</div>
+
+<div class="card">
+<h2>Alarma</h2>
+<p class="hint">Entrada GPIO<span id="hAlarmPin">4</span>: en ALTO (alarma puesta) cierra; en BAJO (alarma quitada) abre. Actúa solo cuando cambia.</p>
+<label class="check"><input type="checkbox" id="sAlarmAlways"><span>Usar la alarma también en días normales (por defecto solo en fechas anuladas)</span></label>
+</div>
+
+<button type="button" class="btn btn-primary wide" id="saveSchedule">GUARDAR HORARIO</button>
+<p class="msg" id="scheduleMsg" role="status"></p>
+</section>
+
+<section id="paneSettings" role="tabpanel" hidden>
+<div class="card">
+<h2>Servo</h2>
+<label id="sTypeLabel">Tipo de servo (recorrido)</label>
+<div class="segmented" id="sType" role="radiogroup" aria-labelledby="sTypeLabel"></div>
+<p class="hint" id="sTypeHint">—</p>
+<p class="hint">Ángulos: mueve el servo con "Posición manual" hasta el punto deseado y pulsa "Usar actual".</p>
+<div class="field inline"><div><label for="aOpen">Abierto (grados)</label><input type="number" id="aOpen" min="0" max="360" step="1" inputmode="numeric"></div>
+<button type="button" class="btn btn-small" id="aOpenUse">Usar actual</button></div>
+<div class="field inline"><div><label for="aClosed">Cerrado (grados)</label><input type="number" id="aClosed" min="0" max="360" step="1" inputmode="numeric"></div>
+<button type="button" class="btn btn-small" id="aClosedUse">Usar actual</button></div>
+<details class="adv"><summary>Calibración avanzada (pulsos)</summary>
+<p class="hint">Ancho de pulso para 0° y para el recorrido máximo. Si el servo no llega a los extremos, amplía el rango poco a poco; si zumba o fuerza contra el tope, redúcelo. Límites: 500–2500 µs.</p>
+<div class="two"><div><label for="pMin">Pulso en 0° (µs)</label><input type="number" id="pMin" min="500" max="2500" step="10" inputmode="numeric"></div>
+<div><label for="pMax">Pulso en el máximo (µs)</label><input type="number" id="pMax" min="500" max="2500" step="10" inputmode="numeric"></div></div>
+<button type="button" class="btn btn-small wide" id="pReset">Valores típicos del tipo elegido</button>
+</details>
+<button type="button" class="btn btn-primary wide" id="saveServo">GUARDAR SERVO</button>
+<p class="msg" id="servoMsg" role="status"></p>
+</div>
+
+<div class="card">
+<h2>Reloj</h2>
+<p class="hint" id="clockInfo">—</p>
+<button type="button" class="btn btn-small wide" id="syncTime">Sincronizar con este dispositivo</button>
+</div>
+
+<div class="card">
+<h2>Conectar a otra red Wi-Fi</h2>
+<p class="sta" id="staStatus">Sin red configurada</p>
+<p class="hint" id="apStatus">—</p>
+<button type="button" class="btn btn-small wide" id="scan">Buscar redes</button>
+<ul class="nets" id="nets" hidden></ul>
+<form class="join" id="joinForm" hidden>
+<p>Red elegida: <strong id="joinSsid"></strong></p>
+<label for="joinPass">Clave de esa red</label>
+<input id="joinPass" type="password" autocomplete="off" minlength="8" maxlength="63" required>
+<button class="btn btn-primary wide" type="submit">CONECTAR</button>
+</form>
+<button type="button" class="btn btn-ghost btn-small wide" id="forget" hidden>Olvidar la red guardada</button>
+</div>
+
+<div class="card">
+<h2>Actualizar firmware</h2>
+<p class="hint" id="fwInfo">—</p>
+<p class="hint">Solo acepta paquetes <strong>.sgota</strong> firmados con tu clave (la compilación crea <strong>firmware.sgota</strong> junto a firmware.bin). Si el firmware nuevo no funciona bien en su primer minuto, el equipo vuelve solo al anterior.</p>
+<div class="field"><label for="fwFile">Archivo</label><input type="file" id="fwFile" accept=".sgota"></div>
+<div class="field"><label for="fwPass">Confirma con la contraseña de administrador</label>
+<input type="password" id="fwPass" autocomplete="current-password" maxlength="128"></div>
+<button type="button" class="btn btn-primary wide" id="fwBtn">ACTUALIZAR</button>
+<p class="msg" id="fwMsg" role="status"></p>
+</div>
+
+<div class="card danger">
+<h2>Valores de fábrica</h2>
+<p class="hint"><strong>Solo Wi-Fi:</strong> olvida la red Wi-Fi guardada (vuelve la red «<span class="apSsid">Servo</span>») y cierra las sesiones. Conserva servo, ángulos y horario.<br>
+<strong>Todo:</strong> además borra el tipo de servo, los ángulos, el horario y las fechas anuladas.<br>
+Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">Servo</span>». Con el GPIO<span id="rPin">5</span> a GND: soltar a los <span id="rWifiHold">5</span> s = solo Wi-Fi; mantener <span id="rAllHold">10</span> s = todo.</p>
+<label for="rPass">Confirma con la contraseña de administrador</label>
+<input type="password" id="rPass" autocomplete="current-password" maxlength="128">
+<div class="two">
+<button type="button" class="btn btn-danger btn-small" id="rWifiBtn">SOLO WI-FI</button>
+<button type="button" class="btn btn-danger btn-small" id="rAllBtn">TODO</button>
+</div>
+<p class="msg" id="rMsg" role="status"></p>
+</div>
+
+<button type="button" class="btn btn-ghost wide" id="logout">Cerrar sesión</button>
+</section>
+</div>
+<div class="toast" id="error" role="alert" hidden></div>
+</body></html>

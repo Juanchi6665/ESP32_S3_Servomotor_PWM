@@ -1,8 +1,6 @@
 #include "Scheduler.h"
 
-namespace {
-constexpr int64_t kMinutesPerDay = 24 * 60;
-}
+#include "Log.h"
 
 Scheduler::Scheduler(SettingsStore &settings, DoorController &door, TimeKeeper &clock,
                      AlarmInput &alarm)
@@ -34,7 +32,7 @@ void Scheduler::update(uint32_t nowMs) {
   }
   lastMinute_ = minute;
 
-  const Next next = computeNext(minute, s);
+  const Next next = schedule::nextAction(s, minute);
   std::lock_guard<std::mutex> lock(mutex_);
   next_ = next;
   todayHoliday_ = s.isHoliday(now.ymd);
@@ -45,8 +43,8 @@ void Scheduler::handleAlarm(AlarmInput::Edge edge) {
   const TimeKeeper::LocalTime now = clock_.now();
   const bool holiday = now.valid && s.isHoliday(now.ymd);
   if (!holiday && !s.alarmOnNormalDays) {
-    Serial.println(now.valid ? "[alarma] Cambio ignorado: hoy no es una fecha anulada"
-                             : "[alarma] Cambio ignorado: hora sin sincronizar");
+    LOGI("alarma", "Cambio ignorado: %s",
+         now.valid ? "hoy no es una fecha anulada" : "hora sin sincronizar");
     return;
   }
   if (edge == AlarmInput::Edge::Fell) {
@@ -57,38 +55,19 @@ void Scheduler::handleAlarm(AlarmInput::Edge edge) {
 }
 
 void Scheduler::runMinute(int64_t localMinute, const Settings &s) {
-  if (!s.scheduleEnabled) return;
-  const TimeKeeper::LocalTime t = TimeKeeper::fromLocalEpoch(localMinute * 60);
-  if ((s.days & (1 << t.weekday)) == 0) return;
-
-  if (t.minuteOfDay == s.openMinute) {
-    if (s.isHoliday(t.ymd)) {
-      Serial.println("[horario] Apertura omitida: fecha anulada");
-    } else {
+  switch (schedule::actionAt(s, localMinute)) {
+    case schedule::Action::Open:
       door_.open("horario");
-    }
+      break;
+    case schedule::Action::Close:
+      door_.close("horario");
+      break;
+    case schedule::Action::OpenSkipped:
+      LOGI("horario", "Apertura omitida: fecha anulada");
+      break;
+    case schedule::Action::None:
+      break;
   }
-  if (t.minuteOfDay == s.closeMinute) door_.close("horario");
-}
-
-Scheduler::Next Scheduler::computeNext(int64_t localMinuteNow, const Settings &s) const {
-  Next best{false, DoorState::Closed, 0};
-  if (!s.scheduleEnabled || s.days == 0) return best;
-
-  const int64_t todayStart = (localMinuteNow / kMinutesPerDay) * kMinutesPerDay;
-  for (int64_t d = 0; d <= 7 && !best.valid; ++d) {
-    const int64_t dayStart = todayStart + d * kMinutesPerDay;
-    const TimeKeeper::LocalTime day = TimeKeeper::fromLocalEpoch(dayStart * 60);
-    if ((s.days & (1 << day.weekday)) == 0) continue;
-
-    const int64_t openAt = dayStart + s.openMinute;
-    const int64_t closeAt = dayStart + s.closeMinute;
-    if (openAt > localMinuteNow && !s.isHoliday(day.ymd)) best = {true, DoorState::Open, openAt};
-    if (closeAt > localMinuteNow && (!best.valid || closeAt < best.localMinute)) {
-      best = {true, DoorState::Closed, closeAt};
-    }
-  }
-  return best;
 }
 
 Scheduler::Next Scheduler::next() const {

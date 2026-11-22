@@ -1,0 +1,140 @@
+#include "PanelApi.h"
+
+#include <Arduino.h>
+#include <cstring>
+
+#include "FormParser.h"
+#include "HttpUtil.h"
+
+using http::Access;
+using http::Activity;
+
+namespace {
+constexpr size_t kMaxCommandBody = 64;
+
+// Hora local "AAAA-MM-DD HH:MM" de un instante UTC ("" si no hay hora).
+void formatUtc(time_t utc, int16_t offsetMin, char *out, size_t size) {
+  if (utc == 0) {
+    out[0] = '\0';
+    return;
+  }
+  TimeKeeper::format(TimeKeeper::fromLocalEpoch(static_cast<int64_t>(utc) + offsetMin * 60LL), out,
+                     size);
+}
+}  // namespace
+
+PanelApi::PanelApi(const Services &services) : s_(services) {}
+
+void PanelApi::registerRoutes(SecureWebServer &server) {
+  // Sondeo automático de la web cada 1,5 s: no cuenta como actividad.
+  server.addRoute({"/api/state", HTTP_GET, Access::Session, Activity::Background, 0, this,
+                   &http::bind<PanelApi, &PanelApi::getState>});
+  server.addRoute({"/api/door", HTTP_POST, Access::Mutation, Activity::User, kMaxCommandBody, this,
+                   &http::bind<PanelApi, &PanelApi::postDoor>});
+}
+
+esp_err_t PanelApi::getState(http::Request &request) { return sendState(request.raw); }
+
+esp_err_t PanelApi::postDoor(http::Request &request) {
+  httpd_req_t *req = request.raw;
+  const uint32_t now = millis();
+  if (now - lastCommandMs_ < kMinCommandGapMs) {
+    httpd_resp_set_hdr(req, "Retry-After", "1");
+    return http::sendJsonError(req, "429 Too Many Requests", "rate");
+  }
+
+  char action[8];
+  if (!http::formField(request.body, "action", action, sizeof(action))) {
+    return http::sendJsonError(req, "400 Bad Request", "action");
+  }
+  if (strcmp(action, "open") == 0) {
+    s_.door.open("web");
+  } else if (strcmp(action, "close") == 0) {
+    s_.door.close("web");
+  } else if (strcmp(action, "manual") == 0) {
+    char angleText[4];
+    uint64_t angle = 0;
+    if (!http::formField(request.body, "angle", angleText, sizeof(angleText)) ||
+        !form::parseUnsigned(angleText, 3, s_.servo.maxAngle(), angle)) {
+      return http::sendJsonError(req, "400 Bad Request", "angle");
+    }
+    s_.door.manual(static_cast<uint16_t>(angle), "web");
+  } else {
+    return http::sendJsonError(req, "400 Bad Request", "action");
+  }
+
+  lastCommandMs_ = now;
+  return sendState(req);
+}
+
+esp_err_t PanelApi::sendState(httpd_req_t *req) {
+  const Settings cfg = s_.settings.get();
+  const int16_t tz = s_.clock.offsetMinutes();
+
+  const TimeKeeper::LocalTime now = s_.clock.now();
+  char nowText[20];
+  TimeKeeper::format(now, nowText, sizeof(nowText));
+
+  const DoorController::Action last = s_.door.lastAction();
+  char lastAt[20];
+  formatUtc(last.when, tz, lastAt, sizeof(lastAt));
+
+  const Scheduler::Next next = s_.scheduler.next();
+  char nextAt[20] = "";
+  if (next.valid) TimeKeeper::format(TimeKeeper::fromLocalEpoch(next.localMinute * 60), nextAt, sizeof(nextAt));
+
+  http::HttpJsonWriter json(req);
+  json.beginObject();
+  json.string("csrf", s_.auth.csrfToken());
+
+  json.beginObject("door");
+  json.string("state", DoorController::stateName(s_.door.state()));
+  json.number("target", s_.servo.targetAngle());
+  json.number("current", s_.servo.currentAngle());
+  json.boolean("moving", s_.servo.moving());
+  json.boolean("ready", s_.servo.ready());
+  json.number("open", cfg.openAngle);
+  json.number("closed", cfg.closedAngle);
+  json.number("max", s_.servo.maxAngle());
+  json.end();
+
+  json.beginObject("last");
+  json.string("state", DoorController::stateName(last.state));
+  json.string("source", last.source);
+  json.string("at", lastAt);
+  json.end();
+
+  json.beginObject("clock");
+  json.boolean("valid", now.valid);
+  json.string("source", TimeKeeper::sourceName(s_.clock.source()));
+  json.string("now", nowText);
+  json.number("tz", tz);
+  json.end();
+
+  json.beginObject("alarm");
+  json.number("pin", s_.alarm.pin());
+  json.boolean("high", s_.alarm.high());
+  json.boolean("always", cfg.alarmOnNormalDays);
+  json.end();
+
+  s_.system.writeStatus(json);  // "reset"
+
+  json.beginObject("today");
+  json.boolean("holiday", s_.scheduler.todayIsHoliday());
+  json.end();
+
+  json.beginObject("schedule");
+  json.boolean("enabled", cfg.scheduleEnabled);
+  json.end();
+
+  json.beginObject("next");
+  json.boolean("valid", next.valid);
+  json.string("action", DoorController::stateName(next.action));
+  json.string("at", nextAt);
+  json.end();
+
+  s_.wifi.writeStatus(json);  // "clients", "ap", "sta"
+
+  json.end();
+  return json.send();
+}

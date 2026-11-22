@@ -1,10 +1,14 @@
 #pragma once
 
-#include <Arduino.h>
-#include <Preferences.h>
-#include <mutex>
+#include <cstddef>
+#include <cstdint>
 
-// Configuración editable desde la web y guardada en NVS (sobrevive a reinicios).
+// Configuración editable desde la web. Código puro (sin Arduino): la struct y
+// su validación se prueban en el PC (test/). El guardado en NVS y el acceso
+// entre tareas están en SettingsStore.h.
+//
+// OJO: se guarda en NVS como copia binaria. Para cambiarla sin perder la
+// configuración del usuario, ver SettingsMigration.h.
 struct Settings {
   static constexpr size_t kMaxHolidays = 40;
   static constexpr uint16_t kMinPulseLimitUs = 500;   // límites seguros de la
@@ -37,28 +41,8 @@ struct Settings {
 };
 
 bool isSupportedServoRange(uint16_t range);  // 45, 90, 180 o 360
-// Pulsos habituales de cada tipo (punto de partida; cada modelo puede variar).
-void typicalServoPulses(uint16_t range, uint16_t &minPulseUs, uint16_t &maxPulseUs);
+bool isValidDate(uint32_t yyyymmdd);         // AAAAMMDD que existe (2024-2099)
 
 // Valida y normaliza (ordena y quita duplicados de las fechas). Si `todayYmd`
 // no es 0, descarta las fechas ya pasadas. Devuelve nullptr o un mensaje de error.
 const char *normalizeSettings(Settings &settings, uint32_t todayYmd);
-
-// Acceso thread-safe a la configuración (la lee loop() y la escribe la web).
-class SettingsStore {
- public:
-  void begin();
-  Settings get() const;
-  bool save(const Settings &settings);  // guarda en NVS y actualiza la copia en RAM
-
- private:
-  // v2 añade el tipo de servo. Una configuración v1 guardada se ignora
-  // (se vuelve a los valores por defecto) porque su formato es distinto.
-  static constexpr uint16_t kFormatVersion = 2;
-
-  mutable std::mutex mutex_;
-  Preferences prefs_;
-  Settings settings_;
-};
-
-bool isValidDate(uint32_t yyyymmdd);

@@ -3,6 +3,8 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 
+#include "Log.h"
+
 const IPAddress WifiSupervisor::kApIp(192, 168, 4, 1);
 
 WifiSupervisor::WifiSupervisor(const Config &config) : config_(config) {}
@@ -29,14 +31,14 @@ void WifiSupervisor::registerEvents() {
   WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t info) {
     clients_ = WiFi.softAPgetStationNum();
     const uint8_t *mac = info.wifi_ap_staconnected.mac;
-    Serial.printf("[wifi] Dispositivo conectado %02X:%02X:%02X:%02X:%02X:%02X\n", mac[0],
+    LOGI("wifi", "Dispositivo conectado %02X:%02X:%02X:%02X:%02X:%02X", mac[0],
                   mac[1], mac[2], mac[3], mac[4], mac[5]);
   }, ARDUINO_EVENT_WIFI_AP_STACONNECTED);
 
   WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t info) {
     clients_ = WiFi.softAPgetStationNum();
     const uint8_t *mac = info.wifi_ap_stadisconnected.mac;
-    Serial.printf("[wifi] Dispositivo desconectado %02X:%02X:%02X:%02X:%02X:%02X\n", mac[0],
+    LOGI("wifi", "Dispositivo desconectado %02X:%02X:%02X:%02X:%02X:%02X", mac[0],
                   mac[1], mac[2], mac[3], mac[4], mac[5]);
   }, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
   // Las caídas del AP NO se detectan con el evento AP_STOP: reconfigurar el AP
@@ -72,7 +74,7 @@ bool WifiSupervisor::startAccessPoint() {
   const esp_err_t err = esp_wifi_set_config(WIFI_IF_AP, &conf);
   memset(&conf, 0, sizeof(conf));  // la clave no queda en la pila
   if (err != ESP_OK) {
-    Serial.printf("[wifi] ERROR configurando el punto de acceso: %s\n", esp_err_to_name(err));
+    LOGE("wifi", "no se pudo configurar el punto de acceso: %s", esp_err_to_name(err));
     WiFi.enableAP(false);
     return false;
   }
@@ -84,9 +86,9 @@ bool WifiSupervisor::startAccessPoint() {
   }
 
   backoffMs_ = kInitialBackoffMs;
-  Serial.printf("[wifi] Punto de acceso \"%s\" activo (%s, max %u dispositivos)\n", config_.ssid,
+  LOGI("wifi", "Punto de acceso \"%s\" activo (%s, max %u dispositivos)", config_.ssid,
                 config_.wpa3Only ? "WPA3" : "WPA2/WPA3", config_.maxClients);
-  Serial.printf("[wifi] Conectate a esa red y abre https://%s/\n", kApIp.toString().c_str());
+  LOGI("wifi", "Conectate a esa red y abre https://%s/", kApIp.toString().c_str());
   return true;
 }
 
@@ -97,14 +99,14 @@ void WifiSupervisor::stopAccessPoint() {
   // SIN clave, dejando una red abierta durante un instante.
   WiFi.enableAP(false);
   clients_ = 0;
-  Serial.printf("[wifi] Punto de acceso APAGADO (el ESP32 sigue en la otra red: https://%s.local/)\n",
+  LOGI("wifi", "Punto de acceso APAGADO (el ESP32 sigue en la otra red: https://%s.local/)",
                 config_.hostname);
 }
 
 void WifiSupervisor::scheduleRetry(uint32_t nowMs, const char *reason) {
   state_ = State::WaitingRetry;
   retryAtMs_ = nowMs + backoffMs_;
-  Serial.printf("[wifi] %s. Reintento en %lu s\n", reason,
+  LOGW("wifi", "%s. Reintento en %lu s", reason,
                 static_cast<unsigned long>(backoffMs_ / 1000));
   backoffMs_ = min(backoffMs_ * 2, kMaxBackoffMs);
 }
@@ -146,8 +148,8 @@ void WifiSupervisor::update(uint32_t nowMs, bool stationConnected, bool stationC
 
     case State::Off:
       if (wantOn) {
-        Serial.println(stationConfigured ? "[wifi] La otra red no responde: reactivando el punto de acceso"
-                                         : "[wifi] Sin red guardada: reactivando el punto de acceso");
+        LOGI("wifi", "%s: reactivando el punto de acceso",
+             stationConfigured ? "La otra red no responde" : "Sin red guardada");
         failingSinceMs_ = nowMs;
         if (startAccessPoint()) {
           state_ = State::Running;
@@ -175,7 +177,7 @@ void WifiSupervisor::update(uint32_t nowMs, bool stationConnected, bool stationC
   // Último recurso: el AP no arranca y tampoco hay otra red por la que entrar.
   if (state_.load() == State::WaitingRetry && !stationConnected &&
       nowMs - failingSinceMs_ >= kRestartAfterFailingMs) {
-    Serial.println("[wifi] Sin punto de acceso ni red durante 10 min: reiniciando el ESP32");
+    LOGW("wifi", "Sin punto de acceso ni red durante 10 min: reiniciando el ESP32");
     Serial.flush();
     ESP.restart();
   }

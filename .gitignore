@@ -7,3 +7,7 @@
 # Secretos generados por tools/generate_secrets.py (nunca subir)
 include/secrets.h
 certs/
+
+# Clave PRIVADA de firma OTA y su clave pública generada (tools/sign_firmware.py)
+keys/
+include/ota_key.h

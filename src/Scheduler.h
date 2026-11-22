@@ -5,15 +5,16 @@
 
 #include "AlarmInput.h"
 #include "DoorController.h"
-#include "Settings.h"
+#include "ScheduleRules.h"
+#include "SettingsStore.h"
 #include "TimeKeeper.h"
 
 // Aplica el horario y la alarma. Se ejecuta en loop() sin bloquear.
 //
 // Reglas:
-//  - Días marcados: abre a la hora de apertura y cierra a la de cierre.
-//  - Fecha anulada: NO abre automáticamente (el cierre programado sí se hace).
-//    Solo se abre con el botón de la web o al quitar la alarma.
+//  - Horario (días marcados, horario nocturno, fechas anuladas): ScheduleRules.h,
+//    código puro probado en el PC. Aquí solo se aplica minuto a minuto.
+//    En fecha anulada solo se abre con el botón de la web o al quitar la alarma.
 //  - Alarma: al pasar a BAJO abre y al pasar a ALTO cierra; actúa en fechas
 //    anuladas (o todos los días si está activada esa opción). Solo actúa en el
 //    CAMBIO de nivel, así los botones de la web siguen funcionando.
@@ -21,11 +22,7 @@
 //    se "recupera" al encender, para evitar movimientos inesperados).
 class Scheduler {
  public:
-  struct Next {
-    bool valid;
-    DoorState action;
-    int64_t localMinute;  // minutos locales desde 1970
-  };
+  using Next = schedule::Next;  // {valid, action, localMinute}
 
   Scheduler(SettingsStore &settings, DoorController &door, TimeKeeper &clock, AlarmInput &alarm);
 
@@ -39,7 +36,6 @@ class Scheduler {
 
   void handleAlarm(AlarmInput::Edge edge);
   void runMinute(int64_t localMinute, const Settings &s);
-  Next computeNext(int64_t localMinuteNow, const Settings &s) const;
 
   SettingsStore &settings_;
   DoorController &door_;

@@ -1,13 +1,13 @@
 #include "DoorController.h"
+#include "Log.h"
 
 namespace {
-constexpr char kNamespace[] = "servo-door";
 constexpr char kKeyState[] = "state";
-constexpr time_t kMinValidEpoch = 1735689600;  // misma referencia que TimeKeeper
 }  // namespace
 
-DoorController::DoorController(ServoController &servo, SettingsStore &settings)
-    : servo_(servo), settings_(settings) {}
+DoorController::DoorController(ServoController &servo, SettingsStore &settings,
+                               const TimeKeeper &clock)
+    : servo_(servo), settings_(settings), clock_(clock) {}
 
 const char *DoorController::stateName(DoorState state) {
   switch (state) {
@@ -20,7 +20,7 @@ const char *DoorController::stateName(DoorState state) {
 
 void DoorController::begin(uint32_t nowMs) {
   std::lock_guard<std::mutex> lock(mutex_);
-  prefs_.begin(kNamespace, false);
+  prefs_.begin(kNvsNamespace, false);
   if (prefs_.isKey(kKeyState) && prefs_.getUChar(kKeyState) == static_cast<uint8_t>(DoorState::Open)) {
     state_ = DoorState::Open;
   } else {
@@ -30,10 +30,10 @@ void DoorController::begin(uint32_t nowMs) {
   const uint16_t angle = state_ == DoorState::Open ? s.openAngle : s.closedAngle;
   servo_.setCalibration({s.servoRange, s.minPulseUs, s.maxPulseUs});
   servo_.begin(nowMs, angle);
-  Serial.printf("[servo] Tipo %u grados, pulsos %u-%u us\n", s.servoRange, s.minPulseUs,
+  LOGI("servo", "Tipo %u grados, pulsos %u-%u us", s.servoRange, s.minPulseUs,
                 s.maxPulseUs);
   last_ = {state_, "arranque", 0};
-  Serial.printf("[puerta] Estado restaurado: %s (%u grados)\n",
+  LOGI("puerta", "Estado restaurado: %s (%u grados)",
                 state_ == DoorState::Open ? "ABIERTO" : "CERRADO", angle);
 }
 
@@ -42,14 +42,13 @@ void DoorController::set(DoorState state, uint16_t angle, const char *source) {
   servo_.setTarget(angle);
   const bool changed = state != state_;
   state_ = state;
-  const time_t now = time(nullptr);
-  last_ = {state, source, now >= kMinValidEpoch ? now : 0};
+  last_ = {state, source, clock_.utcNow()};
   // Solo abierto/cerrado se guarda (pocas escrituras: la flash se desgasta).
   if (changed && state != DoorState::Manual) {
     prefs_.putUChar(kKeyState, static_cast<uint8_t>(state));
   }
   if (state != DoorState::Manual) {
-    Serial.printf("[puerta] %s por %s (%u grados)\n",
+    LOGI("puerta", "%s por %s (%u grados)",
                   state == DoorState::Open ? "ABRIR" : "CERRAR", source, angle);
   }
 }

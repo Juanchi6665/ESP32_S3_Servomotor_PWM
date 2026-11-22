@@ -2,228 +2,366 @@
 
 > **Generado por `tools/gen_codemap.py` en cada compilación. No editar a mano.**
 > Contexto curado (arquitectura, reglas, recetas): `CLAUDE.md`.
-> Huella de las fuentes: `6a4a5507ee8b`
+> Huella de las fuentes: `4f3bcc0ac15b`
 
 ## Módulos y archivos
 
 | Módulo / archivo | Líneas (.h / .cpp) | Propósito |
 |---|---|---|
-| `src/AlarmInput` | 34 / 23 | Entrada digital de la alarma, con antirrebote por software (sin bloquear). |
-| `src/DoorController` | 48 / 83 |  |
-| `src/FactoryReset` | 64 / 128 | Restablecer valores de fábrica, en dos niveles: |
-| `src/Scheduler` | 55 / 102 | Aplica el horario y la alarma. Se ejecuta en loop() sin bloquear. |
-| `src/SecureWebServer` | 87 / 844 | Servidor web HTTPS (TLS) basado en el componente esp_https_server de ESP-IDF, |
-| `src/ServoController` | 68 / 93 | Mueve un servo POSICIONAL (0..maxAngle grados) con el periférico LEDC del |
-| `src/Settings` | 64 / 100 | Configuración editable desde la web y guardada en NVS (sobrevive a reinicios). |
-| `src/StationManager` | 115 / 398 | Conexión del ESP32 como CLIENTE a otra red Wi-Fi (modo estación, STA), en |
+| `src/AlarmInput` | 32 / 19 | Entrada digital de la alarma, con antirrebote por software (sin bloquear). |
+| `src/App` | 98 / 143 | La aplicación completa: es dueña de todos los módulos, los crea en orden de |
+| `src/DebouncedInput` | 30 / 21 | Entrada digital con la resistencia pull-up interna y antirrebote por software, |
+| `src/DoorController` | 51 / 82 | Traduce "abrir" / "cerrar" a ángulos del servo según la configuración, y |
+| `src/DoorState` | 6 / — | Estado de la puerta. Se guarda en NVS como número: no cambiar los valores. |
+| `src/FactoryReset` | 68 / 135 | Restablecer valores de fábrica, en dos niveles: |
+| `src/FirmwareUpdater` | 80 / 231 | Actualización del firmware desde la web (OTA) con firma digital. |
+| `src/FormParser` | 35 / 111 | Validación estricta de campos de formularios web: solo se acepta el formato |
+| `src/HttpRoute` | 56 / — | Tipos del router de SecureWebServer: cada ruta DECLARA qué protección |
+| `src/HttpUtil` | 57 / 147 | Utilidades HTTP comunes al servidor y a los controladores de la API. |
+| `src/JsonWriter` | 63 / 99 | Escribe JSON de forma incremental: pone las comas, las comillas y los cierres, |
+| `src/LocalTime` | 21 / 59 | Fecha y hora "locales" desglosadas a partir de segundos locales desde 1970 |
+| `src/Log` | 48 / — | Mensajes del firmware por el monitor serie, con etiqueta y nivel: |
+| `src/PanelApi` | 46 / 140 | API del panel de control: |
+| `src/Scheduler` | 51 / 81 | Aplica el horario y la alarma. Se ejecuta en loop() sin bloquear. |
+| `src/ScheduleRules` | 41 / 60 | Reglas del horario automático. Código puro (sin Arduino ni reloj): recibe la |
+| `src/SecureWebServer` | 80 / 285 | Servidor web HTTPS (TLS) basado en el componente esp_https_server de ESP-IDF, |
+| `src/ServoController` | 73 / 113 | Mueve un servo POSICIONAL (0..maxAngle grados) con el periférico LEDC del |
+| `src/Settings` | 48 / 52 | Configuración editable desde la web. Código puro (sin Arduino): la struct y |
+| `src/SettingsApi` | 28 / 186 | API de configuración: |
+| `src/SettingsMigration` | 48 / 43 | Migración de la configuración guardada entre versiones de formato. |
+| `src/SettingsStore` | 31 / 83 | Acceso thread-safe a la configuración (la lee loop() y la escribe la web) y |
+| `src/StationManager` | 122 / 406 | Conexión del ESP32 como CLIENTE a otra red Wi-Fi (modo estación, STA), en |
 | `src/StatusLed` | 38 / 29 | LED RGB direccionable de la placa (WS2812) que indica el estado del Wi-Fi. |
-| `src/TimeKeeper` | 55 / 91 | Reloj del sistema. El ESP32 no tiene pila de reloj: al quitarle la |
-| `src/WebAssets` | 984 / — | Páginas servidas desde flash. Sin JavaScript ni CSS "inline": la cabecera |
-| `src/WebAuth` | 94 / 175 | Autenticación de un único administrador. |
+| `src/SystemApi` | 37 / 173 | API de sistema: acciones sobre el equipo entero. Ambas exigen repetir la |
+| `src/TimeKeeper` | 52 / 64 | Reloj del sistema. El ESP32 no tiene pila de reloj: al quitarle la |
+| `src/WebAssets` | 993 / — | GENERADO por tools/build_web.py a partir de web/. NO EDITAR: edita web/ y compila. |
+| `src/WebAuth` | 93 / 181 | Autenticación de un único administrador. |
+| `src/WifiApi` | 32 / 107 | API de la red Wi-Fi cliente (el ESP32 conectado a otra red): |
 | `src/WifiReport` | 55 / 211 | Informe del Wi-Fi por el monitor serie: un bloque con toda la información |
-| `src/WifiSupervisor` | 76 / 182 | Crea y vigila el punto de acceso (AP) Wi-Fi propio del ESP32, sin bloquear el loop. |
-| `src/main` | — / 255 | Control de apertura con servo (45/90/180/360°) — ESP32-S3 (4D Systems gen4-ESP32-S3 R8N16) |
+| `src/WifiSupervisor` | 76 / 184 | Crea y vigila el punto de acceso (AP) Wi-Fi propio del ESP32, sin bloquear el loop. |
+| `src/main` | — / 107 | Control de apertura con servo (45/90/180/360°) — ESP32-S3 (4D Systems gen4-ESP32-S3 R8N16) |
+| `web/brand.html` | 2 | Marca: un dial con su aguja (mismo motivo que el indicador del panel). Se inserta en {{BRAND}}. |
+| `web/index.html` | 159 | Panel de control (requiere sesión). {{CSS}}, {{JS}} y {{BRAND}} los sustituye |
+| `web/login.html` | 13 | Página de acceso. El servidor inserta el mensaje de error (texto fijo) en el |
+| `web/style.css` | 150 | Estilos de ServoGate (negro/naranja). Sin estilos inline: la CSP solo permite este archivo. |
+| `web/app.js` | 692 | Lógica del panel: sondeo del estado, mandos, horario, ajustes y Wi-Fi. |
+| `tools/build_web.py` | 168 | Genera src/WebAssets.h a partir de los archivos reales de la web (web/). |
 | `tools/codemap_hook.py` | 15 |  |
-| `tools/gen_codemap.py` | 423 | Genera docs/CODEMAP.md: índice del código para encontrar cosas rápido. |
+| `tools/gen_codemap.py` | 490 | Genera docs/CODEMAP.md: índice del código para encontrar cosas rápido. |
 | `tools/generate_secrets.py` | 224 | Genera include/secrets.h para el firmware del servo. |
-| `platformio.ini` | 23 |  |
+| `tools/native_gcc_hook.py` | 17 |  |
+| `tools/ota_sign_hook.py` | 29 |  |
+| `tools/sign_firmware.py` | 160 | Firma el firmware para la actualización desde la web (OTA). |
+| `tools/web_assets_hook.py` | 16 |  |
+| `platformio.ini` | 47 |  |
 
 ## Constantes de hardware y ajustes (`src/main.cpp`)
 
 | Constante | Valor | Línea | Nota |
 |---|---|---:|---|
-| `kServoPin` | `9` | 52 |  |
-| `kServoSpeedDegPerSec` | `120.0f` | 56 | El tipo de servo (45/90/180/360°) y sus pulsos se eligen en la web |
-| `kAlarmPin` | `4` | 59 | Entrada de la alarma: ALTO = cerrar, BAJO = abrir (ver AlarmInput.h y README). |
-| `kFactoryResetPin` | `5` | 63 | Valores de fábrica con este pin a GND: soltar entre 5 y 10 s = solo Wi-Fi; |
-| `kFactoryResetWifiHoldMs` | `5000` | 64 |  |
-| `kFactoryResetAllHoldMs` | `10000` | 65 |  |
-| `kStatusLedPin` | `48` | 69 | LED RGB de la placa (WS2812) que indica el estado del Wi-Fi. En la mayoría de |
-| `kStatusLedBrightnessPct` | `5` | 70 |  |
-| `kLedTurquoise` | `{64, 224, 208}` | 71 | AP encendido |
-| `kLedGreen` | `{0, 255, 0}` | 72 | AP apagado |
-| `kApChannel` | `6` | 75 | Punto de acceso. El nombre y la clave están en secrets.h. |
-| `kApMaxClients` | `2` | 76 | cuantos menos, menos superficie de ataque |
-| `kApWpa3Only` | `false` | 77 | true = solo WPA3 (equipos antiguos no conectan) |
-| `kApOffWhenStationConnected` | `true` | 81 | Con el ESP32 conectado a otra red, el AP se apaga (una red menos que atacar). |
-| `kApOffDelayMs` | `60000` | 82 | margen para ver la nueva dirección en la web |
-| `kApRestoreDelayMs` | `30000` | 83 | red caída este tiempo -> AP de nuevo |
-| `kHostname` | `"servo-esp32"` | 87 | Nombre en la red: https://servo-esp32.local/ (mDNS). Debe coincidir con el |
-| `kWebRetryInitialMs` | `2000` | 89 |  |
-| `kWebRetryMaxMs` | `60000` | 90 |  |
-| `kHeartbeatMs` | `60000` | 91 |  |
+| `kServoPin` | `9` | 27 |  |
+| `kServoSpeedDegPerSec` | `120.0f` | 31 | El tipo de servo (45/90/180/360°) y sus pulsos se eligen en la web |
+| `kAlarmPin` | `4` | 34 | Entrada de la alarma: ALTO = cerrar, BAJO = abrir (ver AlarmInput.h y README). |
+| `kFactoryResetPin` | `5` | 38 | Valores de fábrica con este pin a GND: soltar entre 5 y 10 s = solo Wi-Fi; |
+| `kFactoryResetWifiHoldMs` | `5000` | 39 |  |
+| `kFactoryResetAllHoldMs` | `10000` | 40 |  |
+| `kStatusLedPin` | `48` | 44 | LED RGB de la placa (WS2812) que indica el estado del Wi-Fi. En la mayoría de |
+| `kStatusLedBrightnessPct` | `5` | 45 |  |
+| `kLedTurquoise` | `{64, 224, 208}` | 46 | AP encendido |
+| `kLedGreen` | `{0, 255, 0}` | 47 | AP apagado |
+| `kApChannel` | `6` | 50 | Punto de acceso. El nombre y la clave están en secrets.h. |
+| `kApMaxClients` | `2` | 51 | cuantos menos, menos superficie de ataque |
+| `kApWpa3Only` | `false` | 52 | true = solo WPA3 (equipos antiguos no conectan) |
+| `kApOffWhenStationConnected` | `true` | 56 | Con el ESP32 conectado a otra red, el AP se apaga (una red menos que atacar). |
+| `kApOffDelayMs` | `60000` | 57 | margen para ver la nueva dirección en la web |
+| `kApRestoreDelayMs` | `30000` | 58 | red caída este tiempo -> AP de nuevo |
+| `kHostname` | `"servo-esp32"` | 62 | Nombre en la red: https://servo-esp32.local/ (mDNS). Debe coincidir con el |
 
 ## Cableado (`src/main.cpp`)
 
-- Instancias globales: `servo` (ServoController):94, `settings` (SettingsStore):95, `timeKeeper` (TimeKeeper):96, `alarmInput` (AlarmInput):97, `factoryReset` (FactoryReset):98, `statusLed` (StatusLed):99, `door` (DoorController):100, `scheduler` (Scheduler):101, `wifi` (WifiSupervisor):103, `station` (StationManager):106, `wifiReport` (WifiReport):107, `auth` (WebAuth):109, `web` (SecureWebServer):112
-- `setup()` (línea 213), en orden: `Serial.begin()` → `Serial.println()` → `statusLed.begin()` → `settings.begin()` → `timeKeeper.setOffsetMinutes()` → `door.begin()` → `alarmInput.begin()` → `factoryReset.begin()` → `wifi.begin()` → `station.begin()` → `timeKeeper.begin()` → `MDNS.addService()` → `Serial.println()`
-- `loop()` (línea 238), en orden: `servo.update()` → `scheduler.update()` → `station.update()` → `wifi.update()` → `serviceWebServer()` → `serviceStatusLed()` → `wifiReport.update()` → `serviceHeartbeat()` → `serviceConsole()` → `factoryReset.update()` → `delay()`
+- Instancias globales: `app` (App):92
+- `setup()` (línea 96), en orden: `Serial.begin()` → `Serial.println()` → `app.begin()`
+- `loop()` (línea 102), en orden: `app.update()` → `delay()`
 
-## Rutas HTTP (`src/SecureWebServer.cpp`)
+## Cableado de módulos (`src/App.*`)
 
-| Método | Ruta | Handler | Línea |
-|---|---|---|---:|
-| GET | `/` | `handleRoot` | 482 |
-| GET | `/login` | `handleLoginPage` | 487 |
-| POST | `/login` | `handleLoginSubmit` | 492 |
-| POST | `/logout` | `handleLogout` | 552 |
-| GET | `/api/state` | `handleState` | 566 |
-| POST | `/api/door` | `handleDoor` | 572 |
-| GET | `/api/settings` | `handleSettingsGet` | 611 |
-| POST | `/api/settings` | `handleSettingsPost` | 617 |
-| POST | `/api/time` | `handleTime` | 686 |
-| POST | `/api/factory-reset` | `handleFactoryReset` | 717 |
-| GET | `/api/wifi/networks` | `handleWifiNetworks` | 763 |
-| POST | `/api/wifi/scan` | `handleWifiScan` | 794 |
-| POST | `/api/wifi/connect` | `handleWifiConnect` | 805 |
-| POST | `/api/wifi/forget` | `handleWifiForget` | 826 |
-| GET | `/style.css` | `handleStyle` | 834 |
-| GET | `/app.js` | `handleScript` | 838 |
+- Módulos, en orden de construcción: `servo_` (ServoController):77, `settings_` (SettingsStore):78, `clock_` (TimeKeeper):79, `alarm_` (AlarmInput):80, `factoryReset_` (FactoryReset):81, `statusLed_` (StatusLed):82, `door_` (DoorController):83, `scheduler_` (Scheduler):84, `wifi_` (WifiSupervisor):85, `station_` (StationManager):86, `wifiReport_` (WifiReport):87, `auth_` (WebAuth):88, `web_` (SecureWebServer):89, `firmware_` (FirmwareUpdater):90, `systemApi_` (SystemApi):91, `wifiApi_` (WifiApi):92, `settingsApi_` (SettingsApi):93, `panelApi_` (PanelApi):94
+- `App::begin()` (`App.cpp:31`), en orden: `statusLed_.begin()` → `settings_.begin()` → `clock_.setOffsetMinutes()` → `door_.begin()` → `alarm_.begin()` → `factoryReset_.begin()` → `wifi_.begin()` → `station_.begin()` → `clock_.begin()` → `firmware_.begin()` → `MDNS.addService()` → `LOGW()`
+- `App::update()` (`App.cpp:54`), en orden: `servo_.update()` → `scheduler_.update()` → `station_.update()` → `wifi_.update()` → `web_.update()` → `updateStatusLed()` → `wifiReport_.update()` → `printHeartbeat()` → `serviceConsole()` → `factoryReset_.update()` → `firmware_.update()`
 
-### Claves JSON de las respuestas
+## Rutas HTTP (router de `SecureWebServer`)
 
-- `sendState` (línea 398): `csrf`, `clients`, `door`, `state`, `target`, `current`, `moving`, `ready`, `open`, `closed`, `max`, `last`, `source`, `at`, `clock`, `valid`, `now`, `tz`, `alarm`, `pin`, `high`, `always`, `reset`, `wifiHold`, `allHold`, `today`, `holiday`, `schedule`, `enabled`, `next`, `action`, `ap`, `offIn`, `host`, `sta`, `ssid`, `ip`, `rssi`, `error`
-- `sendSettings` (línea 457): `servoRange`, `minPulse`, `maxPulse`, `open`, `closed`, `max`, `enabled`, `openTime`, `closeTime`, `days`, `alarmAlways`, `tz`, `maxHolidays`, `holidays`
+17 rutas de 20 (`kMaxRoutes`). Acceso: Public = nada; Page = sesión o redirige a /login; Session = sesión o 401; Mutation = sesión + origen + CSRF + cuerpo (borrado al terminar). Background = no renueva la inactividad de la sesión.
+
+| Método | Ruta | Acceso | Actividad | Cuerpo máx. | Handler | Definido en |
+|---|---|---|---|---:|---|---|
+| GET | `/` | Page | User | 0 | `SecureWebServer::getRoot` | `src/SecureWebServer.cpp:183` |
+| POST | `/api/door` | Mutation | User | 64 | `PanelApi::postDoor` | `src/PanelApi.cpp:38` |
+| POST | `/api/factory-reset` | Mutation | User | 512 | `SystemApi::postFactoryReset` | `src/SystemApi.cpp:84` |
+| POST | `/api/firmware` | Mutation | User | 0 | `SystemApi::postFirmware` | `src/SystemApi.cpp:110` |
+| GET | `/api/settings` | Session | Background | 0 | `SettingsApi::getSettings` | `src/SettingsApi.cpp:99` |
+| POST | `/api/settings` | Mutation | User | 1024 | `SettingsApi::postSettings` | `src/SettingsApi.cpp:103` |
+| GET | `/api/state` | Session | Background | 0 | `PanelApi::getState` | `src/PanelApi.cpp:36` |
+| POST | `/api/time` | Mutation | Background | 64 | `SettingsApi::postTime` | `src/SettingsApi.cpp:163` |
+| POST | `/api/wifi/connect` | Mutation | User | 384 | `WifiApi::postConnect` | `src/WifiApi.cpp:91` |
+| POST | `/api/wifi/forget` | Mutation | User | 0 | `WifiApi::postForget` | `src/WifiApi.cpp:104` |
+| GET | `/api/wifi/networks` | Session | Background | 0 | `WifiApi::getNetworks` | `src/WifiApi.cpp:60` |
+| POST | `/api/wifi/scan` | Mutation | User | 0 | `WifiApi::postScan` | `src/WifiApi.cpp:83` |
+| GET | `/app.js` | Public | Background | 0 | `SecureWebServer::getScript` | `src/SecureWebServer.cpp:278` |
+| GET | `/login` | Public | Background | 0 | `SecureWebServer::getLogin` | `src/SecureWebServer.cpp:188` |
+| POST | `/login` | Public | User | 0 | `SecureWebServer::postLogin` | `src/SecureWebServer.cpp:193` |
+| POST | `/logout` | Public | User | 0 | `SecureWebServer::postLogout` | `src/SecureWebServer.cpp:254` |
+| GET | `/style.css` | Public | Background | 0 | `SecureWebServer::getStyle` | `src/SecureWebServer.cpp:273` |
+
+### Claves JSON de las respuestas (llamadas a `JsonWriter`)
+
+- `PanelApi::sendState` (`src/PanelApi.cpp:70`): `csrf`, `door`, `state`, `target`, `current`, `moving`, `ready`, `open`, `closed`, `max`, `last`, `source`, `at`, `clock`, `valid`, `now`, `tz`, `alarm`, `pin`, `high`, `always`, `today`, `holiday`, `schedule`, `enabled`, `next`, `action`
+- `SettingsApi::sendSettings` (`src/SettingsApi.cpp:66`): `servoRange`, `minPulse`, `maxPulse`, `open`, `closed`, `max`, `enabled`, `openTime`, `closeTime`, `days`, `alarmAlways`, `tz`, `maxHolidays`, `holidays`
+- `SystemApi::writeStatus` (`src/SystemApi.cpp:43`): `reset`, `pin`, `wifiHold`, `allHold`, `firmware`, `ota`, `pending`, `built`, `partition`
+- `WifiApi::writeStatus` (`src/WifiApi.cpp:35`): `clients`, `ap`, `state`, `offIn`, `host`, `ssid`, `ip`, `sta`, `rssi`, `error`
+- `WifiApi::getNetworks` (`src/WifiApi.cpp:60`): `scan`, `networks`, `ssid`, `rssi`, `ch`, `auth`, `ok`
 
 ## Espacios NVS (datos persistentes)
 
 | Espacio | Definido en | Lo borra el restablecimiento |
 |---|---|---|
-| `servo-door` | `src/DoorController.cpp:4` | all |
-| `servo-cfg` | `src/Settings.cpp:6` | all |
-| `wifi-sta` | `src/StationManager.cpp:8` | wifi, all |
+| `servo-door` | `src/DoorController.h:19` | all |
+| `servo-cfg` | `src/SettingsStore.h:14` | all |
+| `wifi-sta` | `src/StationManager.h:20` | wifi, all |
 
 ## Tipos y API pública (cabeceras)
 
-- **`AlarmInput`** (class, `src/AlarmInput.h:14`)
-  - 18: `explicit AlarmInput(uint8_t pin) : pin_(pin) {…}`
-  - 20: `void begin();`
-  - 21: `Edge update(uint32_t nowMs);`
-  - 22: `bool high() const {…}`
-  - 23: `uint8_t pin() const {…}`
-- **`AlarmInput::Edge`** (enum, `src/AlarmInput.h:16`): None, Rose, Fell
-- **`DoorState`** (enum, `src/DoorController.h:10`): Closed = 0, Open = 1, Manual = 2
+- **`AlarmInput`** (class, `src/AlarmInput.h:15`)
+  - 17: `using Edge = DebouncedInput::Edge;`
+  - 19: `explicit AlarmInput(uint8_t pin) : input_(pin, kDebounceMs) {…}`
+  - 21: `void begin();`
+  - 22: `Edge update(uint32_t nowMs);`
+  - 23: `bool high() const {…}`
+  - 24: `uint8_t pin() const {…}`
+- **`App`** (class, `src/App.h:42`)
+  - 59: `explicit App(const Config &config);`
+  - 61: `void begin();`
+  - 62: `void update(uint32_t nowMs);`
+- **`App::Config`** (struct, `src/App.h:44`)
+  - 45: `ServoController::Config servo;`
+  - 46: `uint8_t alarmPin;`
+  - 47: `uint8_t factoryResetPin;`
+  - 48: `uint32_t factoryResetWifiHoldMs;`
+  - 49: `uint32_t factoryResetAllHoldMs;`
+  - 50: `uint8_t statusLedPin;`
+  - 51: `uint8_t statusLedBrightnessPct;`
+  - 52: `StatusLed::Color ledApOn;`
+  - 53: `StatusLed::Color ledApOff;`
+  - 54: `WifiSupervisor::Config wifi;`
+  - 55: `WebAuth::Credentials admin;`
+  - 56: `SecureWebServer::TlsMaterial tls;`
+- **`DebouncedInput`** (class, `src/DebouncedInput.h:13`)
+  - 17: `DebouncedInput(uint8_t pin, uint32_t debounceMs) : pin_(pin), debounceMs_(debounceMs) {…}`
+  - 19: `void begin(uint32_t nowMs);`
+  - 20: `Edge update(uint32_t nowMs);`
+  - 21: `bool high() const {…}`
+  - 22: `uint8_t pin() const {…}`
+- **`DebouncedInput::Edge`** (enum, `src/DebouncedInput.h:15`): None, Rose, Fell
 - **`DoorController`** (class, `src/DoorController.h:17`)
-  - 25: `DoorController(ServoController &servo, SettingsStore &settings);`
-  - 27: `void begin(uint32_t nowMs);`
-  - 28: `void open(const char *source);`
-  - 29: `void close(const char *source);`
-  - 30: `void manual(uint16_t angle, const char *source);`
-  - 33: `void applySettings();`
-  - 35: `DoorState state() const;`
-  - 36: `Action lastAction() const;`
-  - 37: `static const char *stateName(DoorState state);`
-- **`DoorController::Action`** (struct, `src/DoorController.h:19`)
-  - 20: `DoorState state;`
-  - 21: `const char *source;`
-  - 22: `time_t when;`
-- **`FactoryReset`** (class, `src/FactoryReset.h:25`)
-  - 29: `FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs) : pin_(pin), wifiHoldMs_(wifiHoldMs), allHoldMs_(all…`
-  - 32: `void begin();`
-  - 33: `void request(Scope scope, const char *source);`
-  - 34: `void update(uint32_t nowMs);`
-  - 36: `uint8_t pin() const {…}`
-  - 37: `uint32_t wifiHoldSeconds() const {…}`
-  - 38: `uint32_t allHoldSeconds() const {…}`
-  - 39: `static const char *scopeName(Scope scope);`
-- **`FactoryReset::Scope`** (enum, `src/FactoryReset.h:27`): None = 0, Wifi = 1, All = 2
-- **`Scheduler`** (class, `src/Scheduler.h:22`)
-  - 30: `Scheduler(SettingsStore &settings, DoorController &door, TimeKeeper &clock, AlarmInput &alarm);`
-  - 32: `void update(uint32_t nowMs);`
-  - 33: `Next next() const;`
-  - 34: `bool todayIsHoliday() const;`
-- **`Scheduler::Next`** (struct, `src/Scheduler.h:24`)
-  - 25: `bool valid;`
-  - 26: `DoorState action;`
-  - 27: `int64_t localMinute;`
-- **`SecureWebServer`** (class, `src/SecureWebServer.h:31`)
-  - 51: `SecureWebServer(const Services &services, const TlsMaterial &tls);`
-  - 53: `bool start();`
-  - 54: `bool running() const {…}`
-- **`SecureWebServer::TlsMaterial`** (struct, `src/SecureWebServer.h:33`)
-  - 34: `const char *certPem;`
-  - 35: `const char *keyPem;`
-- **`SecureWebServer::Services`** (struct, `src/SecureWebServer.h:38`)
-  - 39: `ServoController &servo;`
-  - 40: `DoorController &door;`
-  - 41: `SettingsStore &settings;`
-  - 42: `Scheduler &scheduler;`
-  - 43: `TimeKeeper &clock;`
-  - 44: `AlarmInput &alarm;`
-  - 45: `WifiSupervisor &ap;`
-  - 46: `StationManager &station;`
-  - 47: `WebAuth &auth;`
-  - 48: `FactoryReset &factoryReset;`
-- **`ServoController`** (class, `src/ServoController.h:15`)
-  - 28: `explicit ServoController(const Config &config);`
-  - 31: `void setCalibration(const Calibration &calibration);`
-  - 33: `bool begin(uint32_t nowMs, uint16_t initialAngle);`
+  - 19: `static constexpr char kNvsNamespace[] = "servo-door";`
+  - 27: `DoorController(ServoController &servo, SettingsStore &settings, const TimeKeeper &clock);`
+  - 29: `void begin(uint32_t nowMs);`
+  - 30: `void open(const char *source);`
+  - 31: `void close(const char *source);`
+  - 32: `void manual(uint16_t angle, const char *source);`
+  - 35: `void applySettings();`
+  - 37: `DoorState state() const;`
+  - 38: `Action lastAction() const;`
+  - 39: `static const char *stateName(DoorState state);`
+- **`DoorController::Action`** (struct, `src/DoorController.h:21`)
+  - 22: `DoorState state;`
+  - 23: `const char *source;`
+  - 24: `time_t when;`
+- **`DoorState`** (enum, `src/DoorState.h:6`): Closed = 0, Open = 1, Manual = 2
+- **`FactoryReset`** (class, `src/FactoryReset.h:27`)
+  - 31: `FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs) : input_(pin, kDebounceMs), wifiHoldMs_(wifiHoldMs),…`
+  - 34: `void begin();`
+  - 35: `void request(Scope scope, const char *source);`
   - 36: `void update(uint32_t nowMs);`
-  - 38: `void setTarget(uint16_t angle);`
-  - 39: `uint16_t targetAngle() const {…}`
-  - 40: `uint16_t currentAngle() const {…}`
-  - 41: `uint16_t maxAngle() const {…}`
-  - 42: `bool moving() const {…}`
-  - 43: `bool ready() const {…}`
-- **`ServoController::Config`** (struct, `src/ServoController.h:17`)
-  - 18: `uint8_t pin;`
-  - 19: `float maxSpeedDegPerSec;`
-- **`ServoController::Calibration`** (struct, `src/ServoController.h:22`)
-  - 23: `uint16_t maxAngle;`
-  - 24: `uint16_t minPulseUs;`
-  - 25: `uint16_t maxPulseUs;`
-- **`Settings`** (struct, `src/Settings.h:8`)
-  - 9: `static constexpr size_t kMaxHolidays = 40;`
-  - 10: `static constexpr uint16_t kMinPulseLimitUs = 500;`
-  - 11: `static constexpr uint16_t kMaxPulseLimitUs = 2500;`
-  - 14: `uint16_t servoRange = 360;`
-  - 15: `uint16_t minPulseUs = 500;`
-  - 16: `uint16_t maxPulseUs = 2500;`
-  - 18: `uint16_t openAngle = 90;`
-  - 19: `uint16_t closedAngle = 0;`
-  - 21: `bool scheduleEnabled = false;`
-  - 22: `uint16_t openMinute = 8 * 60;`
-  - 23: `uint16_t closeMinute = 20 * 60;`
-  - 24: `uint8_t days = 0b0111110;`
-  - 28: `bool alarmOnNormalDays = false;`
-  - 30: `int16_t tzOffsetMin = -180;`
-  - 33: `uint8_t holidayCount = 0;`
-  - 34: `uint32_t holidays[kMaxHolidays] = {…}`
-  - 36: `bool isHoliday(uint32_t yyyymmdd) const;`
-- **`SettingsStore`** (class, `src/Settings.h:48`)
-  - 50: `void begin();`
-  - 51: `Settings get() const;`
-  - 52: `bool save(const Settings &settings);`
+  - 38: `uint8_t pin() const {…}`
+  - 39: `uint32_t wifiHoldSeconds() const {…}`
+  - 40: `uint32_t allHoldSeconds() const {…}`
+  - 41: `static const char *scopeName(Scope scope);`
+- **`FactoryReset::Scope`** (enum, `src/FactoryReset.h:29`): None = 0, Wifi = 1, All = 2
+- **`FirmwareUpdater`** (class, `src/FirmwareUpdater.h:24`)
+  - 36: `static const char *resultText(Result result);`
+  - 38: `static bool configured();`
+  - 40: `void begin();`
+  - 41: `void update(uint32_t nowMs, bool healthy);`
+  - 43: `Result start(size_t packageSize);`
+  - 44: `Result write(const uint8_t *data, size_t len);`
+  - 45: `Result finish();`
+  - 46: `void abort();`
+  - 48: `bool pendingVerify() const {…}`
+- **`FirmwareUpdater::Result`** (enum, `src/FirmwareUpdater.h:26`): 
+- **`Access`** (enum, `src/HttpRoute.h:13`): 
+- **`Activity`** (enum, `src/HttpRoute.h:23`): User, Background
+- **`Request`** (struct, `src/HttpRoute.h:26`)
+  - 27: `httpd_req_t *raw;`
+  - 28: `char *body;`
+  - 29: `uint32_t clientIp;`
+- **`Route`** (struct, `src/HttpRoute.h:34`)
+  - 35: `const char *uri;`
+  - 36: `httpd_method_t method;`
+  - 37: `Access access;`
+  - 38: `Activity activity;`
+  - 39: `size_t maxBody;`
+  - 40: `void *target;`
+  - 41: `Handler handler;`
+- **`Cache`** (enum, `src/HttpUtil.h:13`): NoStore, Immutable
+- **`BodyResult`** (enum, `src/HttpUtil.h:35`): Ok, TooLarge, Failed
+- **`HttpJsonWriter`** (class, `src/HttpUtil.h:45`)
+  - 47: `explicit HttpJsonWriter(httpd_req_t *req, const char *status = "200 OK");`
+  - 48: `esp_err_t send();`
+- **`JsonWriter`** (class, `src/JsonWriter.h:23`)
+  - 25: `virtual ~JsonWriter() = default;`
+  - 28: `void beginObject(const char *key = nullptr);`
+  - 29: `void beginArray(const char *key = nullptr);`
+  - 30: `void end();`
+  - 32: `void string(const char *key, const char *value);`
+  - 33: `void number(const char *key, int64_t value);`
+  - 34: `void boolean(const char *key, bool value);`
+  - 35: `void item(const char *value) {…}`
+  - 38: `bool finish();`
+  - 39: `bool ok() const {…}`
+- **`LocalTime`** (struct, `src/LocalTime.h:9`)
+  - 10: `bool valid;`
+  - 11: `int64_t localEpoch;`
+  - 12: `int year, month, day, hour, minute, second;`
+  - 13: `int weekday;`
+  - 14: `uint32_t ymd;`
+  - 15: `uint16_t minuteOfDay;`
+  - 17: `static LocalTime fromLocalEpoch(int64_t localEpoch);`
+  - 18: `static LocalTime invalid();`
+  - 20: `void format(char *out, size_t size) const;`
+- **`PanelApi`** (class, `src/PanelApi.h:19`)
+  - 33: `explicit PanelApi(const Services &services);`
+  - 35: `void registerRoutes(SecureWebServer &server);`
+- **`PanelApi::Services`** (struct, `src/PanelApi.h:21`)
+  - 22: `ServoController &servo;`
+  - 23: `DoorController &door;`
+  - 24: `SettingsStore &settings;`
+  - 25: `Scheduler &scheduler;`
+  - 26: `TimeKeeper &clock;`
+  - 27: `AlarmInput &alarm;`
+  - 28: `const WebAuth &auth;`
+  - 29: `WifiApi &wifi;`
+  - 30: `SystemApi &system;`
+- **`Scheduler`** (class, `src/Scheduler.h:23`)
+  - 25: `using Next = schedule::Next;`
+  - 27: `Scheduler(SettingsStore &settings, DoorController &door, TimeKeeper &clock, AlarmInput &alarm);`
+  - 29: `void update(uint32_t nowMs);`
+  - 30: `Next next() const;`
+  - 31: `bool todayIsHoliday() const;`
+- **`Action`** (enum, `src/ScheduleRules.h:19`): 
+- **`Next`** (struct, `src/ScheduleRules.h:26`)
+  - 27: `bool valid;`
+  - 28: `DoorState action;`
+  - 29: `int64_t localMinute;`
+- **`SecureWebServer`** (class, `src/SecureWebServer.h:26`)
+  - 33: `static constexpr size_t kMaxRoutes = 20;`
+  - 34: `static constexpr size_t kMaxBodyBytes = 1024;`
+  - 36: `SecureWebServer(WebAuth &auth, const TlsMaterial &tls);`
+  - 39: `bool addRoute(const http::Route &route);`
+  - 45: `void update(uint32_t nowMs, bool networkUp);`
+  - 46: `bool running() const {…}`
+- **`SecureWebServer::TlsMaterial`** (struct, `src/SecureWebServer.h:28`)
+  - 29: `const char *certPem;`
+  - 30: `const char *keyPem;`
+- **`ServoController`** (class, `src/ServoController.h:18`)
+  - 31: `explicit ServoController(const Config &config);`
+  - 35: `void setCalibration(const Calibration &calibration);`
+  - 37: `bool begin(uint32_t nowMs, uint16_t initialAngle);`
+  - 40: `void update(uint32_t nowMs);`
+  - 42: `void setTarget(uint16_t angle);`
+  - 43: `uint16_t targetAngle() const {…}`
+  - 44: `uint16_t currentAngle() const {…}`
+  - 45: `uint16_t maxAngle() const {…}`
+  - 46: `bool moving() const {…}`
+  - 47: `bool ready() const {…}`
+- **`ServoController::Config`** (struct, `src/ServoController.h:20`)
+  - 21: `uint8_t pin;`
+  - 22: `float maxSpeedDegPerSec;`
+- **`ServoController::Calibration`** (struct, `src/ServoController.h:25`)
+  - 26: `uint16_t maxAngle;`
+  - 27: `uint16_t minPulseUs;`
+  - 28: `uint16_t maxPulseUs;`
+- **`Settings`** (struct, `src/Settings.h:12`)
+  - 13: `static constexpr size_t kMaxHolidays = 40;`
+  - 14: `static constexpr uint16_t kMinPulseLimitUs = 500;`
+  - 15: `static constexpr uint16_t kMaxPulseLimitUs = 2500;`
+  - 18: `uint16_t servoRange = 360;`
+  - 19: `uint16_t minPulseUs = 500;`
+  - 20: `uint16_t maxPulseUs = 2500;`
+  - 22: `uint16_t openAngle = 90;`
+  - 23: `uint16_t closedAngle = 0;`
+  - 25: `bool scheduleEnabled = false;`
+  - 26: `uint16_t openMinute = 8 * 60;`
+  - 27: `uint16_t closeMinute = 20 * 60;`
+  - 28: `uint8_t days = 0b0111110;`
+  - 32: `bool alarmOnNormalDays = false;`
+  - 34: `int16_t tzOffsetMin = -180;`
+  - 37: `uint8_t holidayCount = 0;`
+  - 38: `uint32_t holidays[kMaxHolidays] = {…}`
+  - 40: `bool isHoliday(uint32_t yyyymmdd) const;`
+- **`SettingsApi`** (class, `src/SettingsApi.h:13`)
+  - 15: `SettingsApi(SettingsStore &settings, DoorController &door, TimeKeeper &clock);`
+  - 17: `void registerRoutes(SecureWebServer &server);`
+- **`SettingsV2`** (struct, `src/SettingsMigration.h:27`)
+  - 28: `uint16_t servoRange;`
+  - 29: `uint16_t minPulseUs;`
+  - 30: `uint16_t maxPulseUs;`
+  - 31: `uint16_t openAngle;`
+  - 32: `uint16_t closedAngle;`
+  - 33: `bool scheduleEnabled;`
+  - 34: `uint16_t openMinute;`
+  - 35: `uint16_t closeMinute;`
+  - 36: `uint8_t days;`
+  - 37: `bool alarmOnNormalDays;`
+  - 38: `int16_t tzOffsetMin;`
+  - 39: `uint8_t holidayCount;`
+  - 40: `uint32_t holidays[40];`
+- **`SettingsStore`** (class, `src/SettingsStore.h:12`)
+  - 14: `static constexpr char kNvsNamespace[] = "servo-cfg";`
+  - 16: `void begin();`
+  - 17: `Settings get() const;`
+  - 18: `bool save(const Settings &settings);`
 - **`StationManager`** (class, `src/StationManager.h:18`)
-  - 20: `static constexpr size_t kMaxSsidLen = 32;`
-  - 21: `static constexpr size_t kMinPasswordLen = 8;`
-  - 22: `static constexpr size_t kMaxPasswordLen = 63;`
-  - 23: `static constexpr size_t kMaxNetworks = 20;`
-  - 44: `void begin(uint32_t nowMs);`
-  - 45: `void update(uint32_t nowMs);`
-  - 48: `bool requestScan(uint32_t nowMs);`
-  - 49: `bool requestConnect(const char *ssid, const char *password);`
-  - 50: `void requestForget();`
-  - 51: `Status status() const;`
-  - 52: `size_t copyNetworks(Network *out, size_t maxCount) const;`
-  - 54: `static bool isSupportedAuth(wifi_auth_mode_t auth);`
-  - 55: `static const char *authName(wifi_auth_mode_t auth);`
-  - 56: `static const char *linkStateName(LinkState state);`
-  - 57: `static const char *scanStateName(ScanState state);`
-- **`StationManager::LinkState`** (enum, `src/StationManager.h:25`): Idle, Connecting, Connected, WaitingRetry
-- **`StationManager::ScanState`** (enum, `src/StationManager.h:26`): Idle, Scanning, Done, Failed
-- **`StationManager::Network`** (struct, `src/StationManager.h:28`)
-  - 29: `char ssid[kMaxSsidLen + 1];`
-  - 30: `int8_t rssi;`
-  - 31: `uint8_t channel;`
-  - 32: `wifi_auth_mode_t auth;`
-- **`StationManager::Status`** (struct, `src/StationManager.h:35`)
-  - 36: `LinkState link;`
-  - 37: `ScanState scan;`
-  - 38: `char ssid[kMaxSsidLen + 1];`
-  - 39: `const char *error;`
-  - 40: `uint32_t ip;`
-  - 41: `int8_t rssi;`
+  - 20: `static constexpr char kNvsNamespace[] = "wifi-sta";`
+  - 21: `static constexpr size_t kMaxSsidLen = 32;`
+  - 22: `static constexpr size_t kMinPasswordLen = 8;`
+  - 23: `static constexpr size_t kMaxPasswordLen = 63;`
+  - 24: `static constexpr size_t kMaxNetworks = 20;`
+  - 45: `void begin(uint32_t nowMs);`
+  - 46: `void update(uint32_t nowMs);`
+  - 49: `bool requestScan(uint32_t nowMs);`
+  - 50: `bool requestConnect(const char *ssid, const char *password);`
+  - 51: `void requestForget();`
+  - 52: `Status status() const;`
+  - 53: `size_t copyNetworks(Network *out, size_t maxCount) const;`
+  - 55: `static bool isSupportedAuth(wifi_auth_mode_t auth);`
+  - 56: `static const char *authName(wifi_auth_mode_t auth);`
+  - 57: `static const char *linkStateName(LinkState state);`
+  - 58: `static const char *scanStateName(ScanState state);`
+- **`StationManager::LinkState`** (enum, `src/StationManager.h:26`): Idle, Connecting, Connected, WaitingRetry
+- **`StationManager::ScanState`** (enum, `src/StationManager.h:27`): Idle, Scanning, Done, Failed
+- **`StationManager::Network`** (struct, `src/StationManager.h:29`)
+  - 30: `char ssid[kMaxSsidLen + 1];`
+  - 31: `int8_t rssi;`
+  - 32: `uint8_t channel;`
+  - 33: `wifi_auth_mode_t auth;`
+- **`StationManager::Status`** (struct, `src/StationManager.h:36`)
+  - 37: `LinkState link;`
+  - 38: `ScanState scan;`
+  - 39: `char ssid[kMaxSsidLen + 1];`
+  - 40: `const char *error;`
+  - 41: `uint32_t ip;`
+  - 42: `int8_t rssi;`
 - **`StatusLed`** (class, `src/StatusLed.h:10`)
   - 20: `StatusLed(uint8_t pin, uint8_t brightnessPercent) : pin_(pin), brightness_(brightnessPercent) {…}`
   - 22: `void begin();`
@@ -232,25 +370,23 @@
   - 13: `uint8_t r, g, b;`
   - 14: `bool operator==(const Color &o) const {…}`
 - **`StatusLed::Pattern`** (enum, `src/StatusLed.h:17`): Solid, SlowBlink
-- **`TimeKeeper`** (class, `src/TimeKeeper.h:16`)
-  - 29: `void begin();`
-  - 30: `void setOffsetMinutes(int16_t offset) {…}`
-  - 31: `int16_t offsetMinutes() const {…}`
-  - 34: `bool submitBrowserTime(int64_t epochMs);`
-  - 36: `bool valid() const;`
-  - 37: `Source source() const {…}`
-  - 38: `LocalTime now() const;`
-  - 40: `static LocalTime fromLocalEpoch(int64_t localEpoch);`
-  - 41: `static void format(const LocalTime &time, char *out, size_t size);`
-  - 42: `static const char *sourceName(Source source);`
-- **`TimeKeeper::Source`** (enum, `src/TimeKeeper.h:18`): None, Retained, Browser, Ntp
-- **`TimeKeeper::LocalTime`** (struct, `src/TimeKeeper.h:20`)
-  - 21: `bool valid;`
-  - 22: `int64_t localEpoch;`
-  - 23: `int year, month, day, hour, minute, second;`
-  - 24: `int weekday;`
-  - 25: `uint32_t ymd;`
-  - 26: `uint16_t minuteOfDay;`
+- **`SystemApi`** (class, `src/SystemApi.h:17`)
+  - 19: `SystemApi(FactoryReset &factoryReset, FirmwareUpdater &firmware, WebAuth &auth);`
+  - 21: `void registerRoutes(SecureWebServer &server);`
+  - 22: `void writeStatus(JsonWriter &json) const;`
+- **`TimeKeeper`** (class, `src/TimeKeeper.h:18`)
+  - 22: `using LocalTime = ::LocalTime;`
+  - 24: `void begin();`
+  - 25: `void setOffsetMinutes(int16_t offset) {…}`
+  - 26: `int16_t offsetMinutes() const {…}`
+  - 29: `bool submitBrowserTime(int64_t epochMs);`
+  - 32: `time_t utcNow() const;`
+  - 33: `Source source() const {…}`
+  - 34: `LocalTime now() const;`
+  - 36: `static LocalTime fromLocalEpoch(int64_t localEpoch) {…}`
+  - 38: `static void format(const LocalTime &time, char *out, size_t size) {…}`
+  - 39: `static const char *sourceName(Source source);`
+- **`TimeKeeper::Source`** (enum, `src/TimeKeeper.h:20`): None, Retained, Browser, Ntp
 - **`WebAuth`** (class, `src/WebAuth.h:19`)
   - 21: `static constexpr size_t kTokenHexLen = 64;`
   - 22: `static constexpr uint32_t kSessionIdleTimeoutMs = 15UL * 60UL * 1000UL;`
@@ -258,16 +394,20 @@
   - 34: `explicit WebAuth(const Credentials &credentials);`
   - 38: `LoginResult login(const char *password, uint32_t clientIp, uint32_t nowMs, char *sessionIdOut, uint32_t &retryAfterSecO…`
   - 43: `LoginResult reauthenticate(const char *password, uint32_t clientIp, uint32_t nowMs, uint32_t &retryAfterSecOut);`
-  - 47: `bool validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs);`
-  - 48: `bool validateCsrf(const char *token) const;`
-  - 49: `const char *csrfToken() const {…}`
-  - 50: `void logout();`
+  - 49: `bool validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs, bool touch);`
+  - 50: `bool validateCsrf(const char *token) const;`
+  - 51: `const char *csrfToken() const {…}`
+  - 52: `void logout();`
 - **`WebAuth::LoginResult`** (enum, `src/WebAuth.h:25`): Ok, WrongPassword, LockedOut
 - **`WebAuth::Credentials`** (struct, `src/WebAuth.h:27`)
   - 28: `const uint8_t *salt;`
   - 29: `size_t saltLen;`
   - 30: `const uint8_t *hash;`
   - 31: `uint32_t iterations;`
+- **`WifiApi`** (class, `src/WifiApi.h:17`)
+  - 19: `WifiApi(WifiSupervisor &ap, StationManager &station);`
+  - 21: `void registerRoutes(SecureWebServer &server);`
+  - 22: `void writeStatus(JsonWriter &json) const;`
 - **`WifiReport`** (class, `src/WifiReport.h:17`)
   - 19: `WifiReport(WifiSupervisor &ap, StationManager &station) : ap_(ap), station_(station) {…}`
   - 21: `void update(uint32_t nowMs, bool webRunning);`
@@ -297,50 +437,78 @@
 
 ## Definiciones (`.cpp`)
 
-- `src/AlarmInput.cpp`: begin:3, update:11
-- `src/DoorController.cpp`: stateName:12, begin:21, set:40, open:57, close:59, manual:63, applySettings:67, state:75, lastAction:80
-- `src/FactoryReset.cpp`: scopeName:26, begin:35, request:44, readPin:53, update:104, perform:119
-  - auxiliares: clearNamespace:17
+- `src/AlarmInput.cpp`: begin:8, update:13
+  - auxiliares: levelText:5
+- `src/App.cpp`: begin:31, update:54, stationConnected:70, updateStatusLed:80, printHeartbeat:92, printSummary:105, serviceConsole:139
+- `src/DebouncedInput.cpp`: begin:3, update:10
+- `src/DoorController.cpp`: stateName:12, begin:21, set:40, open:56, close:58, manual:62, applySettings:66, state:74, lastAction:79
+- `src/FactoryReset.cpp`: scopeName:32, begin:41, request:50, readPin:59, update:111, perform:126
+  - auxiliares: clearNamespace:23
+- `src/FirmwareUpdater.cpp`: resultText:52, configured:66, begin:68, update:81, reset:106, start:119, parseHeader:149, write:169, finish:195, abort:228
+  - auxiliares: readLe32:24, readLe16:29, verifySignature:31
+- `src/FormParser.cpp`: —
+  - auxiliares: hexValue:8, urlDecodeInPlace:16, parseUnsigned:37, parseSigned:51, parseClock:61, parseDate:71, parseDateList:84, parseFlag:99
+- `src/HttpUtil.cpp`: write:138, send:142
+  - auxiliares: setSecurityHeaders:11, sendText:34, sendGzip:41, sendJsonError:49, redirect:55, readHeader:62, headerPresent:69, isSameOriginRequest:74, hasFormContentType:89, clientIp:96, readBody:114, formField:128
+- `src/JsonWriter.cpp`: beginObject:7, beginArray:9, open:11, end:23, prefix:32, string:43, number:48, boolean:55, quoted:60, append:76, append:78, flush:89, finish:95
+- `src/LocalTime.cpp`: invalid:14, fromLocalEpoch:20, format:52
+  - auxiliares: floorDiv:9, floorMod:11
 - `src/main.cpp`: —
-  - auxiliares: stationConnected:123, serviceWebServer:130, serviceStatusLed:148, serviceHeartbeat:159, printSummary:172, serviceConsole:205, setup:213, loop:238
-- `src/Scheduler.cpp`: update:11, handleAlarm:43, runMinute:59, computeNext:74, next:94, todayIsHoliday:99
-- `src/SecureWebServer.cpp`: self:317, start:321, authenticated:376, authorizeMutation:383, sendState:398, sendSettings:457, handleRoot:482, handleLoginPage:487, handleLoginSubmit:492, handleLogout:552, handleState:566, handleDoor:572, handleSettingsGet:611, handleSettingsPost:617, handleTime:686, handleFactoryReset:717, handleWifiNetworks:763, handleWifiScan:794, handleWifiConnect:805, handleWifiForget:826, handleStyle:834, handleScript:838, handleNotFound:842
-  - auxiliares: setSecurityHeaders:22, sendText:43, sendJsonError:50, redirect:56, readHeader:64, headerPresent:70, isSameOriginRequest:77, hasFormContentType:92, clientIp:101, readBody:120, readFormBody:136, hexValue:154, urlDecodeInPlace:162, parseUnsigned:186, parseSigned:199, parseClock:210, parseDate:221, parseDateList:235, parseFlag:250, formField:257, jsonEscape:265, sendLoginPage:288, formatUtc:303
-- `src/ServoController.cpp`: setCalibration:7, begin:16, attachPwm:25, setTarget:40, update:42, writeAngle:81
-- `src/Settings.cpp`: isHoliday:11, begin:71, get:89, save:94
-  - auxiliares: isValidDate:15, isSupportedServoRange:26, typicalServoPulses:30, normalizeSettings:41
-- `src/StationManager.cpp`: isSupportedAuth:33, authName:47, linkStateName:61, scanStateName:71, wipe:81, requestScan:85, requestConnect:96, requestForget:111, status:118, copyNetworks:123, begin:132, update:156, setLink:183, handleRequests:185, startScan:235, serviceScan:258, startAttempt:306, scheduleRetry:313, attemptFailed:319, saveCredentials:344, serviceLink:350
-  - auxiliares: reasonText:12
+  - auxiliares: setup:96, loop:102
+- `src/PanelApi.cpp`: registerRoutes:28, getState:36, postDoor:38, sendState:70
+  - auxiliares: formatUtc:16
+- `src/Scheduler.cpp`: update:9, handleAlarm:41, runMinute:57, next:73, todayIsHoliday:78
+- `src/ScheduleRules.cpp`: —
+  - auxiliares: atMinute:10, isMarkedDay:13, isOvernight:15, actionAt:17, nextAction:32
+- `src/SecureWebServer.cpp`: addRoute:57, update:69, start:81, dispatch:122, handle:127, authenticated:176, getRoot:183, getLogin:188, postLogin:193, postLogout:254, getStyle:273, getScript:278, handleNotFound:283
+  - auxiliares: sendLoginPage:25
+- `src/ServoController.cpp`: calibration:9, setCalibration:14, begin:22, attachPwm:31, setTarget:46, update:53, writeAngle:101
+- `src/Settings.cpp`: isHoliday:5
+  - auxiliares: isValidDate:9, isSupportedServoRange:20, normalizeSettings:24
+- `src/SettingsApi.cpp`: registerRoutes:56, sendSettings:66, getSettings:99, postSettings:103, postTime:163
+  - auxiliares: readUnsigned:21, readFlag:28, readClock:33, readHolidays:38
+- `src/SettingsMigration.cpp`: —
+  - auxiliares: fromV2:9, migrate:29
+- `src/SettingsStore.cpp`: begin:13, get:66, save:71, writeLocked:76
+- `src/StationManager.cpp`: isSupportedAuth:34, authName:48, linkStateName:62, scanStateName:72, wipe:82, requestScan:86, requestConnect:98, requestForget:114, status:122, copyNetworks:127, begin:136, update:160, publishStatus:167, handleRequests:192, startScan:243, serviceScan:266, startAttempt:314, scheduleRetry:321, attemptFailed:327, saveCredentials:352, serviceLink:358
+  - auxiliares: reasonText:13
 - `src/StatusLed.cpp`: begin:3, show:7, write:21
-- `src/TimeKeeper.cpp`: begin:8, onNtpSync:20, submitBrowserTime:29, valid:42, now:44, fromLocalEpoch:54, format:74, sourceName:83
-- `src/WebAuth.cpp`: randomToken:18, verifyPassword:32, recordFor:48, shortestLockMs:72, remainingLockMs:81, login:87, reauthenticate:105, checkPassword:110, validateSession:154, validateCsrf:167, logout:172
-  - auxiliares: constantTimeEquals:8
+- `src/SystemApi.cpp`: registerRoutes:35, writeStatus:43, confirmPassword:62, postFactoryReset:84, postFirmware:110, receiveFirmware:135
+  - auxiliares: statusFor:17
+- `src/TimeKeeper.cpp`: begin:10, onNtpSync:22, submitBrowserTime:31, utcNow:44, now:49, sourceName:56
+- `src/WebAuth.cpp`: randomToken:23, verifyPassword:37, recordFor:53, shortestLockMs:77, remainingLockMs:86, login:92, reauthenticate:110, checkPassword:115, validateSession:159, validateCsrf:173, logout:178
+  - auxiliares: constantTimeEquals:14
+- `src/WifiApi.cpp`: registerRoutes:23, writeStatus:35, getNetworks:60, postScan:83, postConnect:91, postForget:104
+  - auxiliares: apStateName:15
 - `src/WifiReport.cpp`: take:51, update:65, describeChanges:95, print:127, printAccessPoint:155, printStation:192
   - auxiliares: apStateText:10, staStateText:19, currentChannel:29, ipText:35, append:38
-- `src/WifiSupervisor.cpp`: begin:10, registerEvents:26, apRadioOn:47, startAccessPoint:51, stopAccessPoint:93, scheduleRetry:104, update:112
+- `src/WifiSupervisor.cpp`: begin:12, registerEvents:28, apRadioOn:49, startAccessPoint:53, stopAccessPoint:95, scheduleRetry:106, update:114
 
 ## Etiquetas de log del monitor serie
 
-- `[alarma]`: AlarmInput.cpp, Scheduler.cpp
-- `[auth]`: SecureWebServer.cpp, WebAuth.cpp
-- `[cfg]`: SecureWebServer.cpp, Settings.cpp
-- `[estado]`: main.cpp
-- `[hora]`: SecureWebServer.cpp, TimeKeeper.cpp
-- `[horario]`: Scheduler.cpp
-- `[mdns]`: main.cpp
-- `[puerta]`: DoorController.cpp
-- `[reset]`: FactoryReset.cpp
-- `[servo]`: DoorController.cpp, ServoController.cpp
-- `[sta]`: StationManager.cpp
-- `[web]`: SecureWebServer.cpp, main.cpp
-- `[wifi]`: WifiSupervisor.cpp
+Niveles (`SERVO_LOG_LEVEL` en platformio.ini): E=error, W=aviso, I=información, D=depuración.
 
-## Web (`src/WebAssets.h`)
+- `[alarma]`: AlarmInput.cpp (I), Scheduler.cpp (I)
+- `[auth]`: SecureWebServer.cpp (I), WebAuth.cpp (WID)
+- `[cfg]`: SettingsApi.cpp (I), SettingsStore.cpp (WI)
+- `[estado]`: App.cpp
+- `[hora]`: SettingsApi.cpp (I), TimeKeeper.cpp (I)
+- `[horario]`: Scheduler.cpp (I)
+- `[mdns]`: App.cpp (W)
+- `[ota]`: FirmwareUpdater.cpp (EWI)
+- `[puerta]`: DoorController.cpp (I)
+- `[reset]`: FactoryReset.cpp (WID)
+- `[servo]`: DoorController.cpp (I), ServoController.cpp (EI)
+- `[sta]`: StationManager.cpp (WI)
+- `[web]`: SecureWebServer.cpp (EWI)
+- `[wifi]`: WifiSupervisor.cpp (EWI)
 
-- Bloques: `kStyleCss`:10, `kLoginHead`:172, `kLoginTail`:183, `kAppHtml`:187, `kAppJs`:336
-- IDs del HTML: `password`:180, `dot`:193, `link`:193, `tabControl`:197, `tabSchedule`:198, `tabSettings`:199, `apBanner`:201, `paneControl`:203, `gTrack`:206, `gArc`:207, `gTicks`:208, `gClosed`:209, `gOpen`:210, `gNeedle`:211, `stateLabel`:214, `angleNow`:215, `angleTarget`:215, `legOpen`:216, `legClosed`:217, `btnOpen`:221, `btnClose`:222, `iClock`:227, `iNext`:228, `iAlarmPin`:229, `iAlarm`:229, `iToday`:230, `iLast`:231, `angleValue`:237, `angle`:238, `scale`:239, `paneSchedule`:243, `sEnabled`:246, `sOpen`:248, `sClose`:249, `sDays`:252, `hDate`:258, `hAdd`:259, `hList`:260, `hAlarmPin`:265, `sAlarmAlways`:266, `saveSchedule`:269, `scheduleMsg`:270, `paneSettings`:273, `sTypeLabel`:276, `sType`:277, `sTypeHint`:278, `aOpen`:280, `aOpenUse`:281, `aClosed`:282, `aClosedUse`:283, `pMin`:286, `pMax`:287, `pReset`:288, `saveServo`:290, `servoMsg`:291, `clockInfo`:296, `syncTime`:297, `staStatus`:302, `apStatus`:303, `scan`:304, `nets`:305, `joinForm`:306, `joinSsid`:307, `joinPass`:309, `forget`:312, `rPin`:319, `rWifiHold`:319, `rAllHold`:319, `rPass`:321, `rWifiBtn`:323, `rAllBtn`:324, `rMsg`:326, `logout`:329, `error`:332
-- Funciones JS: `request`:374, `post`:392, `showError`:401, `setMsg`:409, `selectTab`:417, `polar`:427, `buildGaugeScale`:436, `placeMark`:463, `renderGauge`:469, `friendlyAt`:481, `friendlyDate`:495, `tzLabel`:500, `renderSta`:508, `renderAp`:521, `render`:538, `sendDoor`:605, `queueAngle`:616, `buildDays`:630, `readDays`:642, `renderHolidays`:648, `buildTypes`:677, `setPulseInputs`:690, `selectType`:698, `renderSettings`:713, `settingsParams`:730, `saveSettings`:740, `saveSchedule`:750, `saveServo`:761, `addHoliday`:780, `syncTime`:793, `factoryReset`:806, `signalLabel`:826, `selectNetwork`:831, `renderNetworks`:839, `scanNetworks`:865, `joinNetwork`:900, `forgetNetwork`:914, `poll`:924
-- Endpoints usados por el JS: `/api/door`, `/api/factory-reset`, `/api/settings`, `/api/state`, `/api/time`, `/api/wifi/connect`, `/api/wifi/forget`, `/api/wifi/networks`, `/api/wifi/scan`, `/logout`
+## Web (`web/` → `src/WebAssets.h` generado por `tools/build_web.py`)
+
+- IDs de `web/index.html`: `dot`:8, `link`:8, `tabControl`:11, `tabSchedule`:12, `tabSettings`:13, `apBanner`:15, `paneControl`:17, `gTrack`:20, `gArc`:21, `gTicks`:22, `gClosed`:23, `gOpen`:24, `gNeedle`:25, `stateLabel`:28, `angleNow`:29, `angleTarget`:29, `legOpen`:30, `legClosed`:31, `btnOpen`:35, `btnClose`:36, `iClock`:41, `iNext`:42, `iAlarmPin`:43, `iAlarm`:43, `iToday`:44, `iLast`:45, `angleValue`:51, `angle`:52, `scale`:53, `paneSchedule`:57, `sEnabled`:60, `sOpen`:62, `sClose`:63, `sDays`:67, `hDate`:73, `hAdd`:74, `hList`:75, `hAlarmPin`:80, `sAlarmAlways`:81, `saveSchedule`:84, `scheduleMsg`:85, `paneSettings`:88, `sTypeLabel`:91, `sType`:92, `sTypeHint`:93, `aOpen`:95, `aOpenUse`:96, `aClosed`:97, `aClosedUse`:98, `pMin`:101, `pMax`:102, `pReset`:103, `saveServo`:105, `servoMsg`:106, `clockInfo`:111, `syncTime`:112, `staStatus`:117, `apStatus`:118, `scan`:119, `nets`:120, `joinForm`:121, `joinSsid`:122, `joinPass`:124, `forget`:127, `fwInfo`:132, `fwFile`:134, `fwPass`:136, `fwBtn`:137, `fwMsg`:138, `rPin`:145, `rWifiHold`:145, `rAllHold`:145, `rPass`:147, `rWifiBtn`:149, `rAllBtn`:150, `rMsg`:152, `logout`:155, `error`:158
+- IDs de `web/login.html`: `password`:10
+- Funciones de `web/app.js`: `request`:43, `post`:61, `showError`:70, `setMsg`:78, `selectTab`:86, `polar`:96, `buildGaugeScale`:105, `placeMark`:132, `renderGauge`:138, `friendlyAt`:150, `friendlyDate`:164, `tzLabel`:169, `renderSta`:177, `renderAp`:190, `render`:207, `sendDoor`:277, `queueAngle`:288, `buildDays`:302, `readDays`:314, `renderHolidays`:320, `buildTypes`:349, `setPulseInputs`:362, `selectType`:370, `renderSettings`:385, `settingsParams`:402, `saveSettings`:412, `saveSchedule`:422, `saveServo`:433, `addHoliday`:452, `syncTime`:465, `factoryReset`:478, `renderFirmware`:501, `updateFirmware`:512, `signalLabel`:539, `selectNetwork`:544, `renderNetworks`:552, `scanNetworks`:578, `joinNetwork`:613, `forgetNetwork`:627, `poll`:637
+- Endpoints usados por el JS: `/api/door`, `/api/factory-reset`, `/api/firmware`, `/api/settings`, `/api/state`, `/api/time`, `/api/wifi/connect`, `/api/wifi/forget`, `/api/wifi/networks`, `/api/wifi/scan`, `/logout`
 
 ## `include/secrets.h` (generado, no versionar)
 

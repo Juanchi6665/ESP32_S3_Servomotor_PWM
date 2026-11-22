@@ -2,16 +2,22 @@
 
 #include <Preferences.h>
 
+#include "DoorController.h"
+#include "SettingsStore.h"
+#include "StationManager.h"
+#include "Log.h"
+
 namespace {
 // Espacios de NVS con configuración de usuario. Si añades un módulo que guarde
-// datos en NVS, añádelo a la lista del nivel que corresponda.
+// datos en NVS, dale su `kNvsNamespace` y añádelo a la lista que corresponda
+// (se usan las constantes de cada módulo: una errata no compila).
 constexpr const char *kWifiNamespaces[] = {
-    "wifi-sta",    // StationManager: red Wi-Fi cliente guardada
+    StationManager::kNvsNamespace,  // red Wi-Fi cliente guardada
 };
 constexpr const char *kAllNamespaces[] = {
-    "wifi-sta",    // StationManager: red Wi-Fi cliente guardada
-    "servo-cfg",   // Settings: servo, ángulos, horario, fechas anuladas, zona horaria
-    "servo-door",  // DoorController: último estado abierto/cerrado
+    StationManager::kNvsNamespace,  // red Wi-Fi cliente guardada
+    SettingsStore::kNvsNamespace,   // servo, ángulos, horario, fechas anuladas, zona horaria
+    DoorController::kNvsNamespace,  // último estado abierto/cerrado
 };
 
 void clearNamespace(const char *ns) {
@@ -33,10 +39,10 @@ const char *FactoryReset::scopeName(Scope scope) {
 }
 
 void FactoryReset::begin() {
-  pinMode(pin_, INPUT_PULLUP);
-  armed_ = digitalRead(pin_) == HIGH;
+  input_.begin(millis());
+  armed_ = input_.high();
   if (!armed_) {
-    Serial.printf("[reset] GPIO%u en BAJO al arrancar: ignorado hasta que vuelva a ALTO\n", pin_);
+    LOGW("reset", "GPIO%u en BAJO al arrancar: ignorado hasta que vuelva a ALTO", pin());
     warned_ = true;
   }
 }
@@ -51,12 +57,13 @@ void FactoryReset::request(Scope scope, const char *source) {
 }
 
 void FactoryReset::readPin(uint32_t nowMs) {
-  const bool low = digitalRead(pin_) == LOW;
+  input_.update(nowMs);
+  const bool low = !input_.high();  // nivel ya sin rebotes
 
   if (!armed_) {
     if (!low) {
       armed_ = true;
-      if (warned_) Serial.printf("[reset] GPIO%u en ALTO: boton de restablecer activo\n", pin_);
+      if (warned_) LOGI("reset", "GPIO%u en ALTO: boton de restablecer activo", pin());
     }
     return;
   }
@@ -67,9 +74,9 @@ void FactoryReset::readPin(uint32_t nowMs) {
       wifiStageAnnounced_ = false;
       lowSinceMs_ = nowMs;
       lastCountdownSec_ = 0;
-      Serial.printf("[reset] GPIO%u en BAJO: suelta entre %lu y %lu s = solo Wi-Fi; "
-                    "mantén %lu s = TODO\n",
-                    pin_, static_cast<unsigned long>(wifiHoldMs_ / 1000),
+      LOGI("reset", "GPIO%u en BAJO: suelta entre %lu y %lu s = solo Wi-Fi; "
+                    "mantén %lu s = TODO",
+                    pin(), static_cast<unsigned long>(wifiHoldMs_ / 1000),
                     static_cast<unsigned long>(allHoldMs_ / 1000),
                     static_cast<unsigned long>(allHoldMs_ / 1000));
       return;
@@ -78,11 +85,11 @@ void FactoryReset::readPin(uint32_t nowMs) {
     const uint32_t heldSec = heldMs / 1000;
     if (heldSec != lastCountdownSec_ && heldMs < allHoldMs_) {
       lastCountdownSec_ = heldSec;
-      Serial.printf("[reset] %lu s\n", static_cast<unsigned long>(heldSec));
+      LOGD("reset", "%lu s", static_cast<unsigned long>(heldSec));
     }
     if (heldMs >= wifiHoldMs_ && !wifiStageAnnounced_) {
       wifiStageAnnounced_ = true;
-      Serial.printf("[reset] Si sueltas ahora: solo Wi-Fi. Sigue hasta %lu s para restablecer TODO\n",
+      LOGI("reset", "Si sueltas ahora: solo Wi-Fi. Sigue hasta %lu s para restablecer TODO",
                     static_cast<unsigned long>(allHoldMs_ / 1000));
     }
     if (heldMs >= allHoldMs_ && requested_.load() == 0) request(Scope::All, "pin");
@@ -90,13 +97,13 @@ void FactoryReset::readPin(uint32_t nowMs) {
   }
 
   if (holding_) {
-    // Soltado (cualquier lectura en alto; también filtra rebotes al pulsar).
+    // Soltado (nivel alto estable durante kDebounceMs).
     holding_ = false;
     if (requested_.load() != 0) return;
     if (nowMs - lowSinceMs_ >= wifiHoldMs_) {
       request(Scope::Wifi, "pin");
     } else {
-      Serial.println("[reset] Soltado antes de tiempo: cancelado");
+      LOGI("reset", "Soltado antes de tiempo: cancelado");
     }
   }
 }
@@ -110,7 +117,7 @@ void FactoryReset::update(uint32_t nowMs) {
     requestSeen_ = true;
     requestSeenMs_ = nowMs;
     const char *source = source_.load();
-    Serial.printf("[reset] Restablecer %s pedido desde %s\n", scopeName(scope),
+    LOGI("reset", "Restablecer %s pedido desde %s", scopeName(scope),
                   source != nullptr ? source : "?");
   }
   if (nowMs - requestSeenMs_ >= kExecuteDelayMs) perform(scope);
@@ -122,7 +129,7 @@ void FactoryReset::perform(Scope scope) {
   } else {
     for (const char *ns : kWifiNamespaces) clearNamespace(ns);
   }
-  Serial.printf("[reset] Restablecido (%s). Reiniciando...\n", scopeName(scope));
+  LOGI("reset", "Restablecido (%s). Reiniciando...", scopeName(scope));
   Serial.flush();
   ESP.restart();
 }

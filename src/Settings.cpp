@@ -2,12 +2,6 @@
 
 #include <algorithm>
 
-namespace {
-constexpr char kNamespace[] = "servo-cfg";
-constexpr char kKeyVersion[] = "ver";
-constexpr char kKeyBlob[] = "cfg";
-}  // namespace
-
 bool Settings::isHoliday(uint32_t yyyymmdd) const {
   return std::binary_search(holidays, holidays + holidayCount, yyyymmdd);
 }
@@ -25,17 +19,6 @@ bool isValidDate(uint32_t yyyymmdd) {
 
 bool isSupportedServoRange(uint16_t range) {
   return range == 45 || range == 90 || range == 180 || range == 360;
-}
-
-void typicalServoPulses(uint16_t range, uint16_t &minPulseUs, uint16_t &maxPulseUs) {
-  // Servos de 45° y 90°: el estándar 1000–2000 µs. De 180° y 360°: 500–2500 µs.
-  if (range <= 90) {
-    minPulseUs = 1000;
-    maxPulseUs = 2000;
-  } else {
-    minPulseUs = 500;
-    maxPulseUs = 2500;
-  }
 }
 
 const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
@@ -66,35 +49,4 @@ const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   s.holidayCount = static_cast<uint8_t>(end - s.holidays);
   std::fill(end, s.holidays + Settings::kMaxHolidays, 0);
   return nullptr;
-}
-
-void SettingsStore::begin() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  prefs_.begin(kNamespace, false);
-  // Se guarda la estructura entera como un bloque binario con número de
-  // versión: si en el futuro cambia el formato, se ignora el bloque viejo.
-  if (prefs_.isKey(kKeyVersion) && prefs_.getUShort(kKeyVersion) == kFormatVersion &&
-      prefs_.getBytesLength(kKeyBlob) == sizeof(Settings)) {
-    Settings loaded;
-    prefs_.getBytes(kKeyBlob, &loaded, sizeof(loaded));
-    if (normalizeSettings(loaded, 0) == nullptr) {
-      settings_ = loaded;
-      Serial.println("[cfg] Configuracion cargada");
-      return;
-    }
-  }
-  Serial.println("[cfg] Sin configuracion guardada: valores por defecto");
-}
-
-Settings SettingsStore::get() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return settings_;
-}
-
-bool SettingsStore::save(const Settings &settings) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  const bool ok = prefs_.putBytes(kKeyBlob, &settings, sizeof(settings)) == sizeof(settings) &&
-                  prefs_.putUShort(kKeyVersion, kFormatVersion) == sizeof(uint16_t);
-  if (ok) settings_ = settings;
-  return ok;
 }

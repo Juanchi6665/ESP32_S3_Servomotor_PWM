@@ -1,0 +1,13 @@
+<!-- Página de acceso. El servidor inserta el mensaje de error (texto fijo) en el
+     marcador ERROR; tools/build_web.py la parte ahí en dos trozos. -->
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ServoGate · Acceso</title><link rel="stylesheet" href="{{CSS}}"></head>
+<body><main class="wrap login">{{BRAND}}
+<form class="card" method="post" action="/login">
+<h2>Acceso restringido</h2>
+<label for="password">Contraseña de administrador</label>
+<input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required autofocus>
+<!--ERROR-->
+<button class="btn btn-primary wide" type="submit">ENTRAR</button>
+</form></main></body></html>

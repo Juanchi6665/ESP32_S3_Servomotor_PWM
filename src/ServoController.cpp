@@ -2,19 +2,25 @@
 
 #include <cmath>
 
+#include "Log.h"
+
 ServoController::ServoController(const Config &config) : config_(config) {}
 
+ServoController::Calibration ServoController::calibration() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return calibration_;
+}
+
 void ServoController::setCalibration(const Calibration &calibration) {
-  minPulseUs_ = calibration.minPulseUs;
-  maxPulseUs_ = calibration.maxPulseUs;
-  maxAngle_ = calibration.maxAngle;
+  std::lock_guard<std::mutex> lock(mutex_);
+  calibration_ = calibration;
   // Si el recorrido nuevo es menor, el objetivo no puede quedar fuera de él.
   if (target_.load() > calibration.maxAngle) target_ = calibration.maxAngle;
   recalibrated_ = true;
 }
 
 bool ServoController::begin(uint32_t nowMs, uint16_t initialAngle) {
-  const uint16_t angle = min(initialAngle, maxAngle_.load());
+  const uint16_t angle = min(initialAngle, maxAngle());
   position_ = angle;
   target_ = angle;
   current_ = angle;
@@ -26,18 +32,23 @@ bool ServoController::attachPwm() {
   // API LEDC del core Arduino 3.x: el canal se asigna solo (ledcSetup/ledcAttachPin
   // son la API antigua 2.x y ya no existen).
   if (!ledcAttach(config_.pin, kPwmFrequencyHz, kPwmResolutionBits)) {
-    Serial.printf("[servo] ERROR: no se pudo asignar PWM al GPIO%u\n", config_.pin);
+    LOGE("servo", "no se pudo asignar PWM al GPIO%u", config_.pin);
     attached_ = false;
     return false;
   }
   attached_ = true;
-  writeAngle(position_);
-  Serial.printf("[servo] PWM listo en GPIO%u (%u Hz, %u bits)\n", config_.pin,
+  writeAngle(position_, calibration());
+  LOGI("servo", "PWM listo en GPIO%u (%u Hz, %u bits)", config_.pin,
                 static_cast<unsigned>(kPwmFrequencyHz), kPwmResolutionBits);
   return true;
 }
 
-void ServoController::setTarget(uint16_t angle) { target_ = min(angle, maxAngle_.load()); }
+void ServoController::setTarget(uint16_t angle) {
+  // Bajo el mismo mutex que setCalibration(): el recorte usa siempre el
+  // recorrido vigente aunque la web cambie el tipo de servo a la vez.
+  std::lock_guard<std::mutex> lock(mutex_);
+  target_ = min(angle, calibration_.maxAngle);
+}
 
 void ServoController::update(uint32_t nowMs) {
   if (!attached_) {
@@ -55,16 +66,25 @@ void ServoController::update(uint32_t nowMs) {
   if (elapsedMs < kUpdatePeriodMs) return;
   lastUpdateMs_ = nowMs;
 
-  // Cambió el tipo de servo o sus pulsos: la misma posición necesita otro
-  // pulso, así que se reescribe el PWM aunque el servo no se esté moviendo.
-  const bool recalibrated = recalibrated_.exchange(false);
-  const float maxAngle = static_cast<float>(maxAngle_.load());
+  // Copia coherente de calibración + objetivo. Si cambió el tipo de servo o sus
+  // pulsos, la misma posición necesita otro pulso: se reescribe el PWM aunque
+  // el servo no se esté moviendo.
+  Calibration cal;
+  bool recalibrated;
+  float target;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    cal = calibration_;
+    recalibrated = recalibrated_;
+    recalibrated_ = false;
+    target = static_cast<float>(target_.load());
+  }
+  const float maxAngle = static_cast<float>(cal.maxAngle);
   if (position_ > maxAngle) position_ = maxAngle;
 
-  const float target = static_cast<float>(target_.load());
   const float delta = target - position_;
   if (fabsf(delta) < 0.01f) {
-    if (recalibrated) writeAngle(position_);
+    if (recalibrated) writeAngle(position_, cal);
     return;  // ya en posición: no reescribimos el PWM
   }
 
@@ -74,14 +94,14 @@ void ServoController::update(uint32_t nowMs) {
   const float maxStep = config_.maxSpeedDegPerSec * dtSec;
   position_ += constrain(delta, -maxStep, maxStep);
 
-  writeAngle(position_);
+  writeAngle(position_, cal);
   current_ = static_cast<uint16_t>(lroundf(position_));
 }
 
-void ServoController::writeAngle(float angle) {
-  const float maxAngle = static_cast<float>(maxAngle_.load());
-  const float minPulse = static_cast<float>(minPulseUs_.load());
-  const float maxPulse = static_cast<float>(maxPulseUs_.load());
+void ServoController::writeAngle(float angle, const Calibration &cal) {
+  const float maxAngle = static_cast<float>(cal.maxAngle);
+  const float minPulse = static_cast<float>(cal.minPulseUs);
+  const float maxPulse = static_cast<float>(cal.maxPulseUs);
   const float clamped = constrain(angle, 0.0f, maxAngle);
   const float pulseUs = minPulse + (maxPulse - minPulse) * clamped / maxAngle;
 

@@ -1,23 +1,19 @@
 #include "AlarmInput.h"
+#include "Log.h"
+
+namespace {
+const char *levelText(bool high) { return high ? "ALTO (puesta)" : "BAJO (quitada)"; }
+}  // namespace
 
 void AlarmInput::begin() {
-  pinMode(pin_, INPUT_PULLUP);
-  raw_ = digitalRead(pin_) == HIGH;
-  stable_ = raw_;
-  rawSinceMs_ = millis();
-  Serial.printf("[alarma] GPIO%u inicial: %s\n", pin_, raw_ ? "ALTO (puesta)" : "BAJO (quitada)");
+  input_.begin(millis());
+  LOGI("alarma", "GPIO%u inicial: %s", pin(), levelText(high()));
 }
 
 AlarmInput::Edge AlarmInput::update(uint32_t nowMs) {
-  const bool level = digitalRead(pin_) == HIGH;
-  if (level != raw_) {
-    raw_ = level;  // cambio: empieza a contar el tiempo estable
-    rawSinceMs_ = nowMs;
-    return Edge::None;
+  const Edge edge = input_.update(nowMs);
+  if (edge != Edge::None) {
+    LOGI("alarma", "GPIO%u -> %s", pin(), levelText(edge == Edge::Rose));
   }
-  if (level == stable_.load() || nowMs - rawSinceMs_ < kDebounceMs) return Edge::None;
-
-  stable_ = level;
-  Serial.printf("[alarma] GPIO%u -> %s\n", pin_, level ? "ALTO (puesta)" : "BAJO (quitada)");
-  return level ? Edge::Rose : Edge::Fell;
+  return edge;
 }

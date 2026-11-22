@@ -4,8 +4,9 @@
 #include <cstring>
 #include <mbedtls/platform_util.h>
 
+#include "Log.h"
+
 namespace {
-constexpr char kPrefsNamespace[] = "wifi-sta";
 constexpr char kPrefsSsid[] = "ssid";
 constexpr char kPrefsPassword[] = "pass";
 
@@ -89,6 +90,7 @@ bool StationManager::requestScan(uint32_t nowMs) {
   hasScanned_ = true;
   lastScanRequestMs_ = nowMs;
   scanRequested_ = true;
+  hasRequests_ = true;
   status_.scan = ScanState::Scanning;  // la web ve "buscando" de inmediato
   return true;
 }
@@ -105,6 +107,7 @@ bool StationManager::requestConnect(const char *ssid, const char *password) {
   memcpy(requested_.password, password, passLen);
   connectRequested_ = true;
   forgetRequested_ = false;
+  hasRequests_ = true;
   return true;
 }
 
@@ -112,6 +115,7 @@ void StationManager::requestForget() {
   std::lock_guard<std::mutex> lock(mutex_);
   forgetRequested_ = true;
   connectRequested_ = false;
+  hasRequests_ = true;
   wipe(requested_);
 }
 
@@ -137,7 +141,7 @@ void StationManager::begin(uint32_t nowMs) {
     disconnectReason_ = info.wifi_sta_disconnected.reason;
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
-  prefs_.begin(kPrefsNamespace, false);
+  prefs_.begin(kNvsNamespace, false);
   // isKey() primero: leer una clave inexistente imprime un error del framework.
   if (prefs_.isKey(kPrefsSsid) && prefs_.isKey(kPrefsPassword)) {
     prefs_.getString(kPrefsSsid, saved_.ssid, sizeof(saved_.ssid));
@@ -146,10 +150,10 @@ void StationManager::begin(uint32_t nowMs) {
 
   if (saved_.valid()) {
     active_ = saved_;
-    Serial.printf("[sta] Red guardada: \"%s\"\n", active_.ssid);
+    LOGI("sta", "Red guardada: \"%s\"", active_.ssid);
     startAttempt(nowMs);
   } else {
-    Serial.println("[sta] Sin red guardada (se configura desde la web)");
+    LOGI("sta", "Sin red guardada (se configura desde la web)");
   }
 }
 
@@ -157,32 +161,36 @@ void StationManager::update(uint32_t nowMs) {
   handleRequests(nowMs);
   serviceScan(nowMs);
   serviceLink(nowMs);
+  publishStatus(nowMs);
+}
 
-  // Publica una copia del estado para la web. IP y RSSI se leen de la radio
-  // como mucho una vez por segundo (no hace falta más para mostrarlos).
-  const bool refreshRadio = nowMs - lastRadioReadMs_ >= kRadioReadPeriodMs;
+void StationManager::publishStatus(uint32_t nowMs) {
+  // Copia del estado para la web, solo cuando cambia. IP y RSSI se leen de la
+  // radio al conectar y luego como mucho una vez por segundo.
+  const bool changed = link_ != publishedLink_ || strcmp(active_.ssid, publishedSsid_) != 0;
+  const bool readRadio = link_ == LinkState::Connected &&
+                         (changed || nowMs - lastRadioReadMs_ >= kRadioReadPeriodMs);
+  if (!changed && !readRadio) return;
+
   uint32_t ip = 0;
   int8_t rssi = 0;
-  if (link_ == LinkState::Connected && refreshRadio) {
+  if (readRadio) {
     lastRadioReadMs_ = nowMs;
     ip = static_cast<uint32_t>(WiFi.localIP());
     rssi = static_cast<int8_t>(WiFi.RSSI());
   }
+  publishedLink_ = link_;
+  strlcpy(publishedSsid_, active_.ssid, sizeof(publishedSsid_));
+
   std::lock_guard<std::mutex> lock(mutex_);
   status_.link = link_;
   strlcpy(status_.ssid, active_.ssid, sizeof(status_.ssid));
-  if (link_ != LinkState::Connected) {
-    status_.ip = 0;
-    status_.rssi = 0;
-  } else if (refreshRadio) {
-    status_.ip = ip;
-    status_.rssi = rssi;
-  }
+  status_.ip = ip;
+  status_.rssi = rssi;
 }
 
-void StationManager::setLink(LinkState state) { link_ = state; }
-
 void StationManager::handleRequests(uint32_t nowMs) {
+  if (!hasRequests_.exchange(false)) return;  // nada pedido: ni mutex ni borrados
   bool scan = false, connect = false, forget = false;
   Credentials requested;
   {
@@ -201,12 +209,12 @@ void StationManager::handleRequests(uint32_t nowMs) {
     wipe(saved_);
     wipe(active_);
     activeIsPending_ = false;
-    setLink(LinkState::Idle);
+    link_ = LinkState::Idle;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       status_.error = nullptr;
     }
-    Serial.println("[sta] Red olvidada");
+    LOGI("sta", "Red olvidada");
   }
 
   if (connect) {
@@ -220,7 +228,7 @@ void StationManager::handleRequests(uint32_t nowMs) {
       status_.error = nullptr;
     }
     WiFi.disconnectAsync();
-    Serial.printf("[sta] Probando la red \"%s\"\n", active_.ssid);
+    LOGI("sta", "Probando la red \"%s\"", active_.ssid);
     if (scanning_) {
       scheduleRetry(nowMs);  // se conectará al terminar el escaneo
     } else {
@@ -247,7 +255,7 @@ void StationManager::startScan(uint32_t nowMs) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (result == WIFI_SCAN_FAILED) {
     status_.scan = ScanState::Failed;
-    Serial.println("[sta] No se pudo iniciar el escaneo");
+    LOGW("sta", "No se pudo iniciar el escaneo");
     return;
   }
   scanning_ = true;
@@ -300,18 +308,18 @@ void StationManager::serviceScan(uint32_t nowMs) {
             [](const Network &a, const Network &b) { return a.rssi > b.rssi; });
   WiFi.scanDelete();
   status_.scan = ScanState::Done;
-  Serial.printf("[sta] Escaneo terminado: %u redes\n", static_cast<unsigned>(networkCount_));
+  LOGI("sta", "Escaneo terminado: %u redes", static_cast<unsigned>(networkCount_));
 }
 
 void StationManager::startAttempt(uint32_t nowMs) {
   disconnectReason_ = 0;
   WiFi.begin(active_.ssid, active_.password);  // no bloquea
-  setLink(LinkState::Connecting);
+  link_ = LinkState::Connecting;
   attemptStartMs_ = nowMs;
 }
 
 void StationManager::scheduleRetry(uint32_t nowMs) {
-  setLink(LinkState::WaitingRetry);
+  link_ = LinkState::WaitingRetry;
   retryAtMs_ = nowMs + backoffMs_;
   backoffMs_ = min(backoffMs_ * 2, kMaxBackoffMs);
 }
@@ -322,7 +330,7 @@ void StationManager::attemptFailed(uint32_t nowMs, const char *reason) {
     std::lock_guard<std::mutex> lock(mutex_);
     status_.error = reason;
   }
-  Serial.printf("[sta] \"%s\": %s\n", active_.ssid, reason);
+  LOGW("sta", "\"%s\": %s", active_.ssid, reason);
 
   if (activeIsPending_ && ++pendingFailures_ >= kPendingMaxFailures) {
     // Las credenciales nuevas no funcionan: no se guardan y se vuelve a la anterior.
@@ -330,11 +338,11 @@ void StationManager::attemptFailed(uint32_t nowMs, const char *reason) {
     backoffMs_ = kInitialBackoffMs;
     if (saved_.valid()) {
       active_ = saved_;
-      Serial.printf("[sta] Volviendo a la red guardada \"%s\"\n", active_.ssid);
+      LOGI("sta", "Volviendo a la red guardada \"%s\"", active_.ssid);
       scheduleRetry(nowMs);
     } else {
       wipe(active_);
-      setLink(LinkState::Idle);
+      link_ = LinkState::Idle;
     }
     return;
   }
@@ -354,7 +362,7 @@ void StationManager::serviceLink(uint32_t nowMs) {
 
     case LinkState::Connecting: {
       if (WiFi.status() == WL_CONNECTED) {
-        setLink(LinkState::Connected);
+        link_ = LinkState::Connected;
         backoffMs_ = kInitialBackoffMs;
         pendingFailures_ = 0;
         if (activeIsPending_) {
@@ -365,7 +373,7 @@ void StationManager::serviceLink(uint32_t nowMs) {
           std::lock_guard<std::mutex> lock(mutex_);
           status_.error = nullptr;
         }
-        Serial.printf("[sta] Conectado a \"%s\". IP %s, RSSI %d dBm\n", active_.ssid,
+        LOGI("sta", "Conectado a \"%s\". IP %s, RSSI %d dBm", active_.ssid,
                       WiFi.localIP().toString().c_str(), WiFi.RSSI());
         break;
       }
@@ -386,7 +394,7 @@ void StationManager::serviceLink(uint32_t nowMs) {
           std::lock_guard<std::mutex> lock(mutex_);
           status_.error = "Conexión perdida";
         }
-        Serial.printf("[sta] Conexion con \"%s\" perdida\n", active_.ssid);
+        LOGW("sta", "Conexion con \"%s\" perdida", active_.ssid);
         scheduleRetry(nowMs);
       }
       break;

@@ -42,6 +42,7 @@ zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido
 |-----------|----------|
 | Día marcado, hora de apertura | Abre |
 | Día marcado, hora de cierre | Cierra |
+| Horario nocturno (cierre antes que apertura, p. ej. 20:00 → 06:00) | Los días marcados son los de **apertura**: el cierre se hace a la mañana siguiente aunque ese día no esté marcado (viernes 20:00 abre, sábado 06:00 cierra) |
 | **Fecha anulada**, hora de apertura | **No abre** (solo con el botón ABRIR o quitando la alarma) |
 | Fecha anulada, hora de cierre | Cierra igualmente |
 | Alarma pasa a **BAJO** (quitada) en fecha anulada | Abre |
@@ -77,7 +78,7 @@ conectado a la red podría adelantarla para provocar una apertura).
 | Botón de valores de fábrica | GPIO5 y GND (pulsador normalmente abierto) |
 | LED RGB de la placa (WS2812) | GPIO48 (ya integrado; en algunas placas es GPIO38) |
 
-**LED de estado del Wi-Fi** (al 50 % de brillo):
+**LED de estado del Wi-Fi** (al 5 % de brillo, `kStatusLedBrightnessPct`):
 
 | Color | Significado |
 |-------|-------------|
@@ -171,6 +172,41 @@ elige su tipo en la web y vuelve a conectarlo.
 - Mientras ambos están activos, el AP usa el canal de la otra red: el móvil puede
   desconectarse un instante del AP.
 
+## Actualizar el firmware desde la web (OTA)
+
+Solo se instala firmware **firmado con tu clave**: aunque alguien conozca la contraseña
+de administrador, no puede meter un firmware ajeno.
+
+1. Una sola vez, crea tu par de claves (con el Python de PlatformIO):
+   `python tools/sign_firmware.py init`
+   - `keys/ota_signing_key.pem`: clave **privada**. No sale de tu PC, no se sube a git.
+     Haz una copia de seguridad: si la pierdes, la OTA deja de servir (por USB sí).
+   - `include/ota_key.h`: clave **pública**, se compila dentro del firmware.
+2. Compila y graba **por USB una vez** (ese firmware ya lleva tu clave pública).
+3. A partir de ahí, cada compilación crea también
+   `.pio/build/4d_systems_esp32s3_gen4_r8n16/firmware.sgota` (firmware + firma).
+4. En la web: **Ajustes → Actualizar firmware**, elige el `.sgota`, escribe la contraseña
+   y pulsa ACTUALIZAR. El ESP32 lo escribe en la partición libre, **comprueba la firma**
+   y solo entonces reinicia con él.
+
+**Vuelta atrás automática:** el firmware nuevo arranca "a prueba". Se confirma tras un
+minuto funcionando con la web en marcha; si se cuelga o se reinicia antes (o no llega a
+funcionar en 5 min), el ESP32 vuelve solo al firmware anterior. Por eso, en el primer
+minuto tras actualizar, un reinicio (incluido el de valores de fábrica) también vuelve
+a la versión anterior.
+
+## Pruebas en el PC
+
+La lógica que no depende del hardware (validación de formularios, JSON, configuración y
+su migración, calendario y reglas del horario) tiene pruebas automáticas en `test/`:
+
+```
+pio test -e native
+```
+
+Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
+(`C:\msys64\mingw64in`).
+
 ## Medidas de seguridad
 
 | Capa      | Medida                                                         | Qué evita |
@@ -182,7 +218,7 @@ elige su tipo en la web y vuelve a conectarlo.
 |           | Bloqueo por IP: 5 fallos → 1 min, luego 2, 4… hasta 1 h; máx. 1 fallo/s global | Fuerza bruta |
 | Sesión    | Token aleatorio de 256 bits (RNG por hardware), nuevo en cada login | Adivinar o fijar la sesión |
 |           | Cookie `__Host-` con `HttpOnly; Secure; SameSite=Strict`       | Robo de cookie por JS, envío desde otras webs |
-|           | Ligada a la IP; caduca a los 15 min sin uso y a las 12 h       | Reutilizar una cookie robada |
+|           | Ligada a la IP; caduca a los 15 min sin uso y a las 12 h. El refresco automático de la web no cuenta como uso | Reutilizar una cookie robada o una pestaña olvidada abierta |
 | Peticiones| Token CSRF + comprobación de `Origin`/`Sec-Fetch-Site`         | Que otra web mande órdenes con tu sesión |
 |           | Validación estricta de cada campo (ángulos, horas, fechas reales, días), límite de tamaño del cuerpo, máx. 25 órdenes/s | Datos maliciosos, inundación |
 |           | Cambiar la hora exige sesión; NTP tiene prioridad              | Adelantar el reloj para forzar una apertura |
@@ -196,7 +232,8 @@ elige su tipo en la web y vuelve a conectarlo.
 | Física    | Alarma con pull-up: cable cortado = cerrado                    | Apertura por sabotaje del cable |
 |           | Valores de fábrica: pin a GND 5 s (Wi-Fi) o 10 s (todo) seguidos; ignorado si está a GND al arrancar | Borrados por toques, rebotes o un cable mal puesto |
 |           | El restablecimiento no toca contraseña, AP ni certificado      | Tomar el control de la web con acceso físico |
-| Acciones peligrosas | Valores de fábrica desde la web exige repetir la contraseña (con el mismo bloqueo por intentos) | Borrarlo todo con una sesión abierta ajena |
+| Acciones peligrosas | Valores de fábrica y actualizar firmware exigen repetir la contraseña (con el mismo bloqueo por intentos) | Borrarlo todo o cambiar el firmware con una sesión abierta ajena |
+| Firmware  | Solo se instala firmware firmado (ECDSA P-256) con tu clave privada; vuelta atrás automática si no arranca bien | Instalar un firmware malicioso aunque se conozca la contraseña |
 
 ### Lo que este firmware NO cubre (y cómo hacerlo)
 
@@ -225,6 +262,15 @@ elige su tipo en la web y vuelve a conectarlo.
 - `kHostname`: nombre mDNS (`servo-esp32.local`); si lo cambias, regenera los secretos con
   el mismo `--hostname`.
 
+En `platformio.ini`, `-DSERVO_LOG_LEVEL=N` elige cuántos mensajes salen por el monitor
+serie: 1 = solo errores, 2 = + avisos, 3 = + información (por defecto), 4 = + depuración
+(tiempo del hash de la contraseña, cuenta atrás del botón de fábrica).
+
+**La web** (HTML, CSS y JS) está en `web/`. Al compilar, `tools/build_web.py` la comprime
+con gzip dentro de `src/WebAssets.h` (archivo generado: no editarlo) y comprueba las reglas
+de seguridad: si alguien añade un `<script>` o un `style=""` en línea, o usa `innerHTML`,
+la compilación falla con el archivo y la línea.
+
 ## Monitor serie
 
 Con `pio device monitor` (115200 baudios) se ve:
@@ -239,7 +285,8 @@ Con `pio device monitor` (115200 baudios) se ve:
   servo, horario, alarma, memoria): la consola USB del ESP32-S3 pierde lo que se imprime
   mientras el monitor está cerrado.
 - Cada minuto, una línea `[estado]` de control, y mensajes con etiqueta (`[puerta]`,
-  `[horario]`, `[alarma]`, `[auth]`, `[reset]`…) de cada acción.
+  `[horario]`, `[alarma]`, `[auth]`, `[reset]`…) de cada acción. Los problemas llevan
+  `ERROR:` o `AVISO:` tras la etiqueta.
 
 ## Gestión de fallos
 
@@ -256,20 +303,41 @@ Con `pio device monitor` (115200 baudios) se ve:
 ## Estructura
 
 ```
-src/main.cpp              Ajustes de hardware y loop() no bloqueante
+src/main.cpp              Ajustes de hardware (pines, tiempos, secretos)
+src/App.*                 Dueña de los módulos: los crea, arranca y actualiza sin bloquear
 src/ServoController.*     PWM LEDC 50 Hz/14 bits y rampa
 src/DoorController.*      Abrir/cerrar -> ángulos; recuerda el último estado
-src/Settings.*            Configuración (ángulos, horario, fechas) en NVS
+src/Settings.*            Configuración (struct + validación, código puro)
+src/SettingsStore.*       Guardado de la configuración en NVS (thread-safe)
+src/SettingsMigration.*   Conversión de configuraciones guardadas con un formato anterior
 src/TimeKeeper.*          Hora: NTP o navegador; hora local con desfase fijo
-src/AlarmInput.*          Entrada de alarma con antirrebote
+src/LocalTime.*           Calendario: fecha/hora desde segundos (código puro)
+src/DebouncedInput.*      Entrada digital con pull-up y antirrebote (alarma y reset)
+src/AlarmInput.*          Entrada de alarma (ALTO cierra, BAJO abre)
 src/FactoryReset.*        Valores de fábrica (pin o web)
 src/StatusLed.*           LED RGB de estado del Wi-Fi
-src/Scheduler.*           Horario, fechas anuladas y alarma
+src/Scheduler.*           Aplica el horario y la alarma minuto a minuto
+src/ScheduleRules.*       Reglas del horario: qué toca y cuál es la próxima acción (puro)
+src/DoorState.h           Estado de la puerta (abierta/cerrada/manual)
 src/WifiSupervisor.*      Punto de acceso Wi-Fi y su vigilancia
 src/StationManager.*      Escaneo y conexión a otra red (modo estación)
 src/WifiReport.*          Informe del Wi-Fi por el monitor serie (arranque y cambios)
 src/WebAuth.*             PBKDF2, sesión, CSRF, bloqueo por IP
-src/SecureWebServer.*     Rutas HTTPS y cabeceras de seguridad
-src/WebAssets.h           HTML/CSS/JS de la web
+src/SecureWebServer.*     HTTPS (TLS), router con la protección de cada ruta, login
+src/HttpRoute.h, HttpUtil.*  Tipos del router, cabeceras de seguridad, respuestas
+src/FormParser.*          Validación estricta de campos de formulario (sin Arduino)
+src/JsonWriter.*          JSON por trozos con escape automático (sin Arduino)
+src/PanelApi.*            API: estado del panel y abrir/cerrar/manual
+src/SettingsApi.*         API: configuración y hora del navegador
+src/WifiApi.*             API: escaneo y conexión a otra red
+src/SystemApi.*           API: valores de fábrica y actualizar firmware
+src/FirmwareUpdater.*     OTA: escribe, verifica la firma y gestiona la vuelta atrás
+src/Log.h                 Mensajes del monitor serie con nivel (LOGE/LOGW/LOGI/LOGD)
+src/WebAssets.h           GENERADO desde web/ (gzip); no editar
+web/                      index.html, login.html, brand.html, style.css, app.js
+tools/build_web.py        Genera src/WebAssets.h y comprueba la CSP (en cada compilación)
+tools/gen_codemap.py      Genera docs/CODEMAP.md (en cada compilación)
 tools/generate_secrets.py Genera include/secrets.h y el certificado
+tools/sign_firmware.py    Claves de firma OTA (init) y paquetes .sgota (sign)
+test/test_*/              Pruebas en el PC (pio test -e native)
 ```

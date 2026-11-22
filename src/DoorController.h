@@ -4,10 +4,10 @@
 #include <Preferences.h>
 #include <mutex>
 
+#include "DoorState.h"
 #include "ServoController.h"
-#include "Settings.h"
-
-enum class DoorState : uint8_t { Closed = 0, Open = 1, Manual = 2 };
+#include "SettingsStore.h"
+#include "TimeKeeper.h"
 
 // Traduce "abrir" / "cerrar" a ángulos del servo según la configuración, y
 // recuerda el último estado en NVS: tras un corte de luz vuelve a esa posición
@@ -16,13 +16,15 @@ enum class DoorState : uint8_t { Closed = 0, Open = 1, Manual = 2 };
 // Lo usan la web (tarea HTTPS) y el programador (loop): todo bajo mutex.
 class DoorController {
  public:
+  static constexpr char kNvsNamespace[] = "servo-door";  // lo borra FactoryReset (All)
+
   struct Action {
     DoorState state;
     const char *source;  // "web", "horario", "alarma" (texto fijo)
     time_t when;         // UTC; 0 si la hora no estaba fijada
   };
 
-  DoorController(ServoController &servo, SettingsStore &settings);
+  DoorController(ServoController &servo, SettingsStore &settings, const TimeKeeper &clock);
 
   void begin(uint32_t nowMs);
   void open(const char *source);
@@ -41,6 +43,7 @@ class DoorController {
 
   ServoController &servo_;
   SettingsStore &settings_;
+  const TimeKeeper &clock_;
   mutable std::mutex mutex_;
   Preferences prefs_;
   DoorState state_ = DoorState::Closed;

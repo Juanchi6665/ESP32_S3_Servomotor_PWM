@@ -5,13 +5,18 @@
 #include <mbedtls/pkcs5.h>
 #include <mbedtls/platform_util.h>
 
+#include "Log.h"
+
+namespace {
+// Compara dos cadenas en tiempo constante respecto al contenido: recorre
+// SIEMPRE los `len` bytes y acumula diferencias con OR, así el tiempo no
+// depende de en qué posición aparece la primera diferencia.
 bool constantTimeEquals(const char *a, const char *b, size_t len) {
-  // Recorre SIEMPRE los `len` bytes y acumula diferencias con OR: el tiempo no
-  // depende de en qué posición aparece la primera diferencia.
   uint8_t diff = 0;
   for (size_t i = 0; i < len; ++i) diff |= static_cast<uint8_t>(a[i] ^ b[i]);
   return diff == 0;
 }
+}  // namespace
 
 WebAuth::WebAuth(const Credentials &credentials) : credentials_(credentials) {}
 
@@ -39,7 +44,7 @@ bool WebAuth::verifyPassword(const char *password) const {
                                                   reinterpret_cast<const char *>(credentials_.hash),
                                                   sizeof(derived));
   mbedtls_platform_zeroize(derived, sizeof(derived));  // no dejar restos en RAM
-  Serial.printf("[auth] PBKDF2 (%lu iteraciones) tardo %lu ms\n",
+  LOGD("auth", "PBKDF2 (%lu iteraciones) tardo %lu ms",
                 static_cast<unsigned long>(credentials_.iterations),
                 static_cast<unsigned long>(millis() - startMs));
   return ok;
@@ -98,7 +103,7 @@ WebAuth::LoginResult WebAuth::login(const char *password, uint32_t clientIp, uin
   session_.createdMs = nowMs;
   session_.lastSeenMs = nowMs;
   memcpy(sessionIdOut, session_.id, kTokenHexLen + 1);
-  Serial.printf("[auth] Sesion iniciada desde %s\n", IPAddress(clientIp).toString().c_str());
+  LOGI("auth", "Sesion iniciada desde %s", IPAddress(clientIp).toString().c_str());
   return LoginResult::Ok;
 }
 
@@ -142,7 +147,7 @@ WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clien
       const uint8_t doublings = min<uint8_t>(record.failures - kFailuresBeforeLock, 6);
       record.lockDurationMs = min(kBaseLockMs << doublings, kMaxLockMs);
     }
-    Serial.printf("[auth] Contrasena incorrecta desde %s (fallo %u)\n",
+    LOGW("auth", "Contrasena incorrecta desde %s (fallo %u)",
                   IPAddress(clientIp).toString().c_str(), record.failures);
     return LoginResult::WrongPassword;
   }
@@ -151,7 +156,8 @@ WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clien
   return LoginResult::Ok;
 }
 
-bool WebAuth::validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs) {
+bool WebAuth::validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs,
+                              bool touch) {
   if (!session_.active || strlen(sessionId) != kTokenHexLen) return false;
   if (!constantTimeEquals(sessionId, session_.id, kTokenHexLen)) return false;
 
@@ -160,7 +166,7 @@ bool WebAuth::validateSession(const char *sessionId, uint32_t clientIp, uint32_t
     logout();  // cookie válida pero desde otra IP o caducada: se invalida
     return false;
   }
-  session_.lastSeenMs = nowMs;
+  if (touch) session_.lastSeenMs = nowMs;
   return true;
 }
 

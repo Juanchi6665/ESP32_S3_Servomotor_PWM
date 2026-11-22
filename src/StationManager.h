@@ -17,6 +17,7 @@
 // volátil) si la conexión funciona. Si fallan, se vuelve a la red guardada.
 class StationManager {
  public:
+  static constexpr char kNvsNamespace[] = "wifi-sta";  // lo borra FactoryReset (Wifi y All)
   static constexpr size_t kMaxSsidLen = 32;      // límite del estándar 802.11
   static constexpr size_t kMinPasswordLen = 8;   // WPA2/WPA3-PSK
   static constexpr size_t kMaxPasswordLen = 63;
@@ -80,7 +81,7 @@ class StationManager {
   void attemptFailed(uint32_t nowMs, const char *reason);
   void scheduleRetry(uint32_t nowMs);
   void saveCredentials(const Credentials &creds);
-  void setLink(LinkState state);
+  void publishStatus(uint32_t nowMs);
   static void wipe(Credentials &creds);
 
   mutable std::mutex mutex_;
@@ -109,7 +110,13 @@ class StationManager {
   uint32_t retryAtMs_ = 0;
   uint32_t backoffMs_ = kInitialBackoffMs;
   uint32_t lastRadioReadMs_ = 0;
+  // Lo último copiado a status_: si no cambia, no se toma el mutex.
+  LinkState publishedLink_ = LinkState::Idle;
+  char publishedSsid_[kMaxSsidLen + 1] = {};
 
+  // La web lo pone a true al dejar una petición: el loop solo toma el mutex
+  // para recogerla cuando hay algo (y no ~200 veces por segundo).
+  std::atomic<bool> hasRequests_{false};
   // Los escribe el evento de desconexión (tarea de eventos Wi-Fi).
   std::atomic<uint8_t> disconnectReason_{0};
 };

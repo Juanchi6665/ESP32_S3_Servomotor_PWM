@@ -1,7 +1,8 @@
 #pragma once
 
 #include <Arduino.h>
-#include <atomic>
+
+#include "DebouncedInput.h"
 
 // Entrada digital de la alarma, con antirrebote por software (sin bloquear).
 //   ALTO (alarma puesta)  -> cerrar
@@ -13,22 +14,19 @@
 // lleve el pin a GND cuando la alarma se quita (ver README).
 class AlarmInput {
  public:
-  enum class Edge : uint8_t { None, Rose, Fell };
+  using Edge = DebouncedInput::Edge;
 
-  explicit AlarmInput(uint8_t pin) : pin_(pin) {}
+  explicit AlarmInput(uint8_t pin) : input_(pin, kDebounceMs) {}
 
   void begin();
   Edge update(uint32_t nowMs);  // solo desde loop()
-  bool high() const { return stable_.load(); }
-  uint8_t pin() const { return pin_; }
+  bool high() const { return input_.high(); }
+  uint8_t pin() const { return input_.pin(); }
 
  private:
   // Un nivel debe mantenerse este tiempo para aceptarse (filtra rebotes de
   // contactos y ruido en cables largos).
   static constexpr uint32_t kDebounceMs = 100;
 
-  const uint8_t pin_;
-  bool raw_ = true;
-  uint32_t rawSinceMs_ = 0;
-  std::atomic<bool> stable_{true};
+  DebouncedInput input_;
 };

@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <atomic>
+#include <mutex>
 
 // Mueve un servo POSICIONAL (0..maxAngle grados) con el periférico LEDC del
 // ESP32 (PWM por hardware). Solo sabe "ir a un ángulo": qué significa abierto o
@@ -11,7 +12,9 @@
 // calibración puede cambiar en marcha con setCalibration().
 //
 // Hilos: setTarget()/setCalibration() pueden llamarse desde cualquier tarea
-// (web, loop); update() solo desde loop(). Los valores compartidos son atómicos.
+// (web, loop); update() solo desde loop(). La calibración y el objetivo se
+// cambian juntos bajo un mutex (nunca se lee una mezcla de calibración vieja y
+// nueva); los valores que solo se consultan son atómicos.
 class ServoController {
  public:
   struct Config {
@@ -27,7 +30,8 @@ class ServoController {
 
   explicit ServoController(const Config &config);
 
-  // Antes de begin(): fija la calibración inicial.
+  // Fija la calibración: antes de begin() (la inicial) o en marcha, al
+  // guardar otro tipo de servo desde la web (el PWM se reescribe solo).
   void setCalibration(const Calibration &calibration);
   // Configura el PWM y se coloca directamente en `initialAngle`. Si falla, update() reintenta.
   bool begin(uint32_t nowMs, uint16_t initialAngle);
@@ -38,7 +42,7 @@ class ServoController {
   void setTarget(uint16_t angle);  // se recorta a [0, maxAngle]
   uint16_t targetAngle() const { return target_.load(); }
   uint16_t currentAngle() const { return current_.load(); }
-  uint16_t maxAngle() const { return maxAngle_.load(); }
+  uint16_t maxAngle() const { return calibration().maxAngle; }
   bool moving() const { return target_.load() != current_.load(); }
   bool ready() const { return attached_.load(); }
 
@@ -49,13 +53,14 @@ class ServoController {
   static constexpr uint32_t kAttachRetryMs = 5000;
 
   bool attachPwm();
-  void writeAngle(float angle);
+  void writeAngle(float angle, const Calibration &calibration);
+  Calibration calibration() const;  // copia coherente (bajo mutex)
 
   const Config config_;
-  std::atomic<uint16_t> maxAngle_{180};
-  std::atomic<uint16_t> minPulseUs_{1000};
-  std::atomic<uint16_t> maxPulseUs_{2000};
-  std::atomic<bool> recalibrated_{false};  // fuerza a reescribir el PWM
+
+  mutable std::mutex mutex_;  // protege calibration_, recalibrated_ y las escrituras de target_
+  Calibration calibration_{180, 1000, 2000};
+  bool recalibrated_ = false;  // fuerza a reescribir el PWM
 
   std::atomic<uint16_t> target_{0};
   std::atomic<uint16_t> current_{0};  // ángulo aplicado, redondeado

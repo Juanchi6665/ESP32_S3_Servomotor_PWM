@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <atomic>
 
+#include "DebouncedInput.h"
+
 // Restablecer valores de fábrica, en dos niveles:
 //   Wifi: olvida la red Wi-Fi cliente guardada (vuelve la red propia «Servo»).
 //         El reinicio cierra además las sesiones y levanta los bloqueos de login.
@@ -14,7 +16,7 @@
 // están grabados en el firmware (secrets.h). Así, quien tenga acceso físico al
 // pin puede restablecer la configuración, pero no adueñarse de la web.
 //
-// Pin (pull-up interno, activo en BAJO):
+// Pin (pull-up interno, activo en BAJO, con antirrebote de kDebounceMs):
 //   soltar antes de wifiHoldMs        -> cancelado
 //   soltar entre wifiHoldMs y allHoldMs -> Wifi
 //   mantener hasta allHoldMs          -> All (sin esperar a soltar)
@@ -27,13 +29,13 @@ class FactoryReset {
   enum class Scope : uint8_t { None = 0, Wifi = 1, All = 2 };
 
   FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs)
-      : pin_(pin), wifiHoldMs_(wifiHoldMs), allHoldMs_(allHoldMs) {}
+      : input_(pin, kDebounceMs), wifiHoldMs_(wifiHoldMs), allHoldMs_(allHoldMs) {}
 
   void begin();
   void request(Scope scope, const char *source);  // thread-safe
   void update(uint32_t nowMs);  // solo desde loop(): lee el pin y ejecuta el borrado
 
-  uint8_t pin() const { return pin_; }
+  uint8_t pin() const { return input_.pin(); }
   uint32_t wifiHoldSeconds() const { return wifiHoldMs_ / 1000; }
   uint32_t allHoldSeconds() const { return allHoldMs_ / 1000; }
   static const char *scopeName(Scope scope);
@@ -41,11 +43,13 @@ class FactoryReset {
  private:
   // Margen entre la petición y el borrado: deja que la web envíe su respuesta.
   static constexpr uint32_t kExecuteDelayMs = 1500;
+  // Un botón rebota unos pocos ms al pulsarlo y al soltarlo.
+  static constexpr uint32_t kDebounceMs = 50;
 
   void readPin(uint32_t nowMs);
   void perform(Scope scope);
 
-  const uint8_t pin_;
+  DebouncedInput input_;
   const uint32_t wifiHoldMs_;
   const uint32_t allHoldMs_;
 

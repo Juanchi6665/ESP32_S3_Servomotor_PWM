@@ -4,6 +4,8 @@
 #include <atomic>
 #include <ctime>
 
+#include "LocalTime.h"
+
 // Reloj del sistema. El ESP32 no tiene pila de reloj: al quitarle la
 // alimentación pierde la hora. Fuentes, de mejor a peor:
 //   1. NTP (Internet), cuando está conectado como cliente a una red con salida.
@@ -17,14 +19,7 @@ class TimeKeeper {
  public:
   enum class Source : uint8_t { None, Retained, Browser, Ntp };
 
-  struct LocalTime {
-    bool valid;
-    int64_t localEpoch;  // segundos "locales" desde 1970 (UTC + desfase)
-    int year, month, day, hour, minute, second;
-    int weekday;          // 0 = domingo
-    uint32_t ymd;         // AAAAMMDD
-    uint16_t minuteOfDay;
-  };
+  using LocalTime = ::LocalTime;  // fecha/hora desglosada (LocalTime.h, código puro)
 
   void begin();
   void setOffsetMinutes(int16_t offset) { offsetMin_ = offset; }
@@ -33,12 +28,14 @@ class TimeKeeper {
   // Thread-safe. Devuelve false si se ignoró (hay una sincronización NTP reciente).
   bool submitBrowserTime(int64_t epochMs);
 
-  bool valid() const;
+  // Instante UTC actual, o 0 si la hora todavía no está fijada. Thread-safe.
+  time_t utcNow() const;
   Source source() const { return source_.load(); }
   LocalTime now() const;
 
-  static LocalTime fromLocalEpoch(int64_t localEpoch);
-  static void format(const LocalTime &time, char *out, size_t size);  // "AAAA-MM-DD HH:MM"
+  static LocalTime fromLocalEpoch(int64_t localEpoch) { return LocalTime::fromLocalEpoch(localEpoch); }
+  // "AAAA-MM-DD HH:MM" ("" si no hay hora).
+  static void format(const LocalTime &time, char *out, size_t size) { time.format(out, size); }
   static const char *sourceName(Source source);
 
  private:

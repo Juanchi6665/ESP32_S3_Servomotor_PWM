@@ -43,8 +43,10 @@ class WebAuth {
   LoginResult reauthenticate(const char *password, uint32_t clientIp, uint32_t nowMs,
                              uint32_t &retryAfterSecOut);
 
-  // Comprueba cookie + IP + caducidades. Si es válida, renueva la inactividad.
-  bool validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs);
+  // Comprueba cookie + IP + caducidades. Con `touch` = true (acción del
+  // usuario) renueva el plazo de inactividad; las consultas automáticas de la
+  // web (sondeo del estado, hora) pasan false para que la sesión pueda caducar.
+  bool validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs, bool touch);
   bool validateCsrf(const char *token) const;
   const char *csrfToken() const { return session_.csrf; }
   void logout();
@@ -89,6 +91,3 @@ class WebAuth {
   bool hasGlobalFailure_ = false;
   uint32_t lastGlobalFailureMs_ = 0;
 };
-
-// Compara dos cadenas en tiempo constante respecto al contenido.
-bool constantTimeEquals(const char *a, const char *b, size_t len);

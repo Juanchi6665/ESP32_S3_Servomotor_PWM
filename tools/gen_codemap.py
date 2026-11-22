@@ -22,7 +22,8 @@ import sys
 from pathlib import Path
 
 OUTPUT = Path("docs") / "CODEMAP.md"
-SOURCE_GLOBS = ["src/*.h", "src/*.cpp", "tools/*.py", "platformio.ini"]
+SOURCE_GLOBS = ["src/*.h", "src/*.cpp", "web/*.html", "web/*.css", "web/*.js", "tools/*.py",
+                "platformio.ini"]
 
 
 # --------------------------------------------------------------- utilidades ---
@@ -68,6 +69,8 @@ def file_purpose(lines: list[str]) -> str:
             continue
         if s.startswith('"""') or s.startswith("'''"):
             return s.strip("\"' ")
+        if s.startswith("<!--") or s.startswith("/*"):  # HTML / CSS
+            return re.sub(r"^(<!--|/\*)\s*|\s*(-->|\*/)$", "", s)
         break
     return ""
 
@@ -182,6 +185,13 @@ def function_body(lines: list[str], name: str) -> tuple[int, list[str]]:
     return 0, []
 
 
+def call_sequence(body: list[str]) -> list[str]:
+    """Llamadas que empiezan línea (`obj.metodo(`) en el cuerpo de una función, en orden."""
+    calls = [m.group(1) for raw in body[1:]
+             for m in [re.match(r"\s*([\w.]+\s*\()", strip_comment(raw))] if m]
+    return [c.replace(" ", "").rstrip("(") + "()" for c in calls if not c.startswith(("if", "for"))]
+
+
 # ------------------------------------------------------------------ generar ---
 
 def collect_sources(root: Path) -> list[Path]:
@@ -263,34 +273,69 @@ def build(root: Path) -> str:
         w("- Instancias globales: " + ", ".join(f"`{name}` ({typ}):{no}" for no, typ, name in instances))
         for fn in ("setup", "loop"):
             start, body = function_body(lines, fn)
-            calls = [m.group(1) for raw in body[1:]
-                     for m in [re.match(r"\s*([\w.]+\s*\()", strip_comment(raw))] if m]
-            calls = [c.replace(" ", "").rstrip("(") + "()" for c in calls if not c.startswith(("if", "for"))]
-            w(f"- `{fn}()` (línea {start}), en orden: " + " → ".join(f"`{c}`" for c in calls))
+            w(f"- `{fn}()` (línea {start}), en orden: " + " → ".join(f"`{c}`" for c in call_sequence(body)))
         w("")
 
-    # Rutas HTTP
-    server = root / "src" / "SecureWebServer.cpp"
-    if server in text:
-        lines = text[server]
-        methods, _ = parse_definitions(lines)
-        def_line = {name.split("::")[-1]: no for no, name in methods}
-        w("## Rutas HTTP (`src/SecureWebServer.cpp`)")
+    # Cableado de la aplicación (App es dueña de los módulos)
+    app_h, app_cpp = root / "src" / "App.h", root / "src" / "App.cpp"
+    if app_h in text and app_cpp in text:
+        w("## Cableado de módulos (`src/App.*`)")
         w("")
-        w("| Método | Ruta | Handler | Línea |")
-        w("|---|---|---|---:|")
-        for raw in lines:
-            m = re.search(r'\{"(/[^"]*)",\s*HTTP_(\w+),\s*(\w+),', raw)
-            if m:
-                w(f"| {m.group(2)} | `{m.group(1)}` | `{m.group(3)}` | {def_line.get(m.group(3), '')} |")
+        members = [(no, m.group(1), m.group(2)) for no, raw in enumerate(text[app_h], 1)
+                   for m in [re.match(r"^\s{2}([A-Z]\w+)\s+(\w+_);", raw)] if m]
+        w("- Módulos, en orden de construcción: "
+          + ", ".join(f"`{name}` ({typ}):{no}" for no, typ, name in members))
+        for fn in ("App::begin", "App::update"):
+            start, body = function_body(text[app_cpp], fn)
+            w(f"- `{fn}()` (`App.cpp:{start}`), en orden: "
+              + " → ".join(f"`{c}`" for c in call_sequence(body)))
         w("")
-        w("### Claves JSON de las respuestas")
+
+    # Rutas HTTP: cada controlador las registra con addRoute({...}) (router de SecureWebServer).
+    route_re = re.compile(
+        r'addRoute\(\{\s*"(/[^"]*)",\s*HTTP_(\w+),\s*Access::(\w+),\s*Activity::(\w+),\s*([\w:]+),'
+        r'\s*this,\s*&http::bind<(\w+),\s*&\w+::(\w+)>\s*\}\)', re.S)
+    sizes: dict[str, str] = {}  # constantes de tamaño de cuerpo -> valor
+    for f in files:
+        for raw in text[f]:
+            ms = re.search(r"constexpr\s+size_t\s+(k\w+)\s*=\s*([^;]+);", raw)
+            if ms:
+                sizes[ms.group(1)] = ms.group(2).strip()
+    routes = []
+    for f in files:
+        if f.suffix != ".cpp":
+            continue
+        joined = "\n".join(text[f])
+        defs = {name.split("::")[-1]: no for no, name in parse_definitions(text[f])[0]}
+        for m in route_re.finditer(joined):
+            uri, method, access, activity, body, cls, fn = m.groups()
+            body_value = sizes.get(body.split("::")[-1], body)
+            routes.append((uri, method, access, activity, body_value, f"{cls}::{fn}",
+                           f"{rel(f)}:{defs.get(fn, joined.count(chr(10), 0, m.start()) + 1)}"))
+    if routes:
+        max_routes = sizes.get("kMaxRoutes", "?")
+        w("## Rutas HTTP (router de `SecureWebServer`)")
         w("")
-        for fn in ("sendState", "sendSettings"):
-            start, body = function_body(lines, f"SecureWebServer::{fn}")
-            keys = list(dict.fromkeys(re.findall(r'\\"(\w+)\\":', "\n".join(body))))
-            if keys:
-                w(f"- `{fn}` (línea {start}): " + ", ".join(f"`{k}`" for k in keys))
+        w(f"{len(routes)} rutas de {max_routes} (`kMaxRoutes`). Acceso: Public = nada; Page = sesión "
+          "o redirige a /login; Session = sesión o 401; Mutation = sesión + origen + CSRF + cuerpo "
+          "(borrado al terminar). Background = no renueva la inactividad de la sesión.")
+        w("")
+        w("| Método | Ruta | Acceso | Actividad | Cuerpo máx. | Handler | Definido en |")
+        w("|---|---|---|---|---:|---|---|")
+        for uri, method, access, activity, body, handler, where in sorted(routes):
+            w(f"| {method} | `{uri}` | {access} | {activity} | {body} | `{handler}` | `{where}` |")
+        w("")
+        w("### Claves JSON de las respuestas (llamadas a `JsonWriter`)")
+        w("")
+        key_re = re.compile(r'\.(?:string|number|boolean|beginObject|beginArray)\("(\w+)"')
+        for f in files:
+            if f.suffix != ".cpp":
+                continue
+            for no, name in parse_definitions(text[f])[0]:
+                _, body = function_body(text[f], name)
+                keys = list(dict.fromkeys(key_re.findall("\n".join(body))))
+                if keys:
+                    w(f"- `{name}` (`{rel(f)}:{no}`): " + ", ".join(f"`{k}`" for k in keys))
         w("")
 
     # NVS
@@ -298,6 +343,24 @@ def build(root: Path) -> str:
     w("")
     w("| Espacio | Definido en | Lo borra el restablecimiento |")
     w("|---|---|---|")
+    # 1) Definiciones: `constexpr char k...Namespace[] = "x"`, recordando la
+    #    clase en la que están para resolver `Clase::kNvsNamespace`.
+    nvs_defs: list[tuple[str, str]] = []  # (espacio, archivo:línea)
+    by_symbol: dict[str, str] = {}        # "Clase::kNombre" -> espacio
+    for f in files:
+        if f.suffix not in (".cpp", ".h"):
+            continue
+        cls = None
+        for no, raw in enumerate(text[f], 1):
+            mc = re.match(r"\s*class\s+(\w+)", raw)
+            if mc and not raw.rstrip().endswith(";"):
+                cls = mc.group(1)
+            m = re.search(r'constexpr\s+char\s+(k\w*Namespace\w*)\[\]\s*=\s*"([\w-]+)"', raw)
+            if m:
+                nvs_defs.append((m.group(2), f"{rel(f)}:{no}"))
+                if cls:
+                    by_symbol[f"{cls}::{m.group(1)}"] = m.group(2)
+    # 2) Listas de FactoryReset (texto literal o constante de clase).
     reset_scopes: dict[str, list[str]] = {}
     fr = root / "src" / "FactoryReset.cpp"
     if fr in text:
@@ -310,16 +373,14 @@ def build(root: Path) -> str:
             if current and raw.strip().startswith("};"):
                 current = None
             if current:
-                for ns in re.findall(r'"([\w-]+)"', strip_comment(raw)):
+                code = strip_comment(raw)
+                names = re.findall(r'"([\w-]+)"', code)
+                names += [by_symbol[s] for s in re.findall(r"\b\w+::k\w+", code) if s in by_symbol]
+                for ns in names:
                     reset_scopes.setdefault(ns, []).append(current)
-    for f in files:
-        if f.suffix not in (".cpp", ".h"):
-            continue
-        for no, raw in enumerate(text[f], 1):
-            m = re.search(r'constexpr\s+char\s+k\w*(?:Namespace|Prefs\w*Namespace)\w*\[\]\s*=\s*"([\w-]+)"', raw)
-            if m:
-                scopes = ", ".join(reset_scopes.get(m.group(1), [])) or "**NO** (¡añadir a FactoryReset!)"
-                w(f"| `{m.group(1)}` | `{rel(f)}:{no}` | {scopes} |")
+    for ns, where in nvs_defs:
+        scopes = ", ".join(reset_scopes.get(ns, [])) or "**NO** (¡añadir a FactoryReset!)"
+        w(f"| `{ns}` | `{where}` | {scopes} |")
     w("")
 
     # Clases y API pública
@@ -351,35 +412,41 @@ def build(root: Path) -> str:
             w(f"  - auxiliares: " + ", ".join(f"{name}:{no}" for no, name in helpers))
     w("")
 
-    # Logs
+    # Logs: macros LOGE/LOGW/LOGI/LOGD("tag", ...) de src/Log.h y textos "[tag] ..." directos.
     w("## Etiquetas de log del monitor serie")
     w("")
-    tags: dict[str, set[str]] = {}
+    w("Niveles (`SERVO_LOG_LEVEL` en platformio.ini): E=error, W=aviso, I=información, D=depuración.")
+    w("")
+    tags: dict[str, dict[str, set[str]]] = {}
     for f in files:
-        if f.suffix in (".cpp", ".h"):
+        if f.suffix in (".cpp", ".h") and f.name != "Log.h":
             for raw in text[f]:
+                for level, tag in re.findall(r'\bLOG([EWID])\("([a-z]+)"', raw):
+                    tags.setdefault(tag, {}).setdefault(f.name, set()).add(level)
                 for tag in re.findall(r'"\[([a-z]+)\]', raw):
-                    tags.setdefault(tag, set()).add(f.name)
+                    tags.setdefault(tag, {}).setdefault(f.name, set())
     for tag in sorted(tags):
-        w(f"- `[{tag}]`: " + ", ".join(sorted(tags[tag])))
+        where = [name + (f" ({''.join(sorted(lv, key='EWID'.index))})" if lv else "")
+                 for name, lv in sorted(tags[tag].items())]
+        w(f"- `[{tag}]`: " + ", ".join(where))
     w("")
 
-    # Web
-    assets = root / "src" / "WebAssets.h"
-    if assets in text:
-        lines = text[assets]
-        w("## Web (`src/WebAssets.h`)")
+    # Web (archivos reales en web/; src/WebAssets.h lo genera tools/build_web.py)
+    web_files = [f for f in files if f.parent.name == "web"]
+    if web_files:
+        w("## Web (`web/` → `src/WebAssets.h` generado por `tools/build_web.py`)")
         w("")
-        sections = [(no, m.group(1)) for no, raw in enumerate(lines, 1)
-                    for m in [re.match(r"constexpr char (k\w+)\[\]", raw)] if m]
-        w("- Bloques: " + ", ".join(f"`{n}`:{no}" for no, n in sections))
-        ids = [(no, i) for no, raw in enumerate(lines, 1) for i in re.findall(r'id=\\?"(\w+)\\?"', raw)]
-        w("- IDs del HTML: " + ", ".join(f"`{i}`:{no}" for no, i in ids))
-        funcs = [(no, m.group(1)) for no, raw in enumerate(lines, 1)
-                 for m in [re.search(r"^\s*(?:async\s+)?function\s+(\w+)\s*\(", raw)] if m]
-        w("- Funciones JS: " + ", ".join(f"`{n}`:{no}" for no, n in funcs))
-        apis = sorted(set(re.findall(r"'(/(?:api|logout)[\w/-]*)'", "\n".join(lines))))
-        w("- Endpoints usados por el JS: " + ", ".join(f"`{a}`" for a in apis))
+        for f in web_files:
+            if f.suffix == ".html":
+                ids = [(no, i) for no, raw in enumerate(text[f], 1) for i in re.findall(r'id="(\w+)"', raw)]
+                if ids:
+                    w(f"- IDs de `{rel(f)}`: " + ", ".join(f"`{i}`:{no}" for no, i in ids))
+            if f.suffix == ".js":
+                funcs = [(no, m.group(1)) for no, raw in enumerate(text[f], 1)
+                         for m in [re.search(r"^\s*(?:async\s+)?function\s+(\w+)\s*\(", raw)] if m]
+                w(f"- Funciones de `{rel(f)}`: " + ", ".join(f"`{n}`:{no}" for no, n in funcs))
+                apis = sorted(set(re.findall(r"'(/(?:api|logout)[\w/-]*)'", "\n".join(text[f]))))
+                w("- Endpoints usados por el JS: " + ", ".join(f"`{a}`" for a in apis))
         w("")
 
     # secrets.h (solo nombres)
