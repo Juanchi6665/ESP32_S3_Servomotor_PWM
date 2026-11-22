@@ -2,15 +2,10 @@
 
 #include "Log.h"
 
-Scheduler::Scheduler(SettingsStore &settings, DoorController &door, TimeKeeper &clock,
-                     AlarmInput &alarm)
-    : settings_(settings), door_(door), clock_(clock), alarm_(alarm) {}
+Scheduler::Scheduler(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock)
+    : settings_(settings), actuators_(actuators), clock_(clock) {}
 
 void Scheduler::update(uint32_t nowMs) {
-  // La alarma se revisa en cada vuelta (el antirrebote necesita lecturas frecuentes).
-  const AlarmInput::Edge edge = alarm_.update(nowMs);
-  if (edge != AlarmInput::Edge::None) handleAlarm(edge);
-
   if (nowMs - lastTickMs_ < kTickMs) return;
   lastTickMs_ = nowMs;
 
@@ -38,29 +33,13 @@ void Scheduler::update(uint32_t nowMs) {
   todayHoliday_ = s.isHoliday(now.ymd);
 }
 
-void Scheduler::handleAlarm(AlarmInput::Edge edge) {
-  const Settings s = settings_.get();
-  const TimeKeeper::LocalTime now = clock_.now();
-  const bool holiday = now.valid && s.isHoliday(now.ymd);
-  if (!holiday && !s.alarmOnNormalDays) {
-    LOGI("alarma", "Cambio ignorado: %s",
-         now.valid ? "hoy no es una fecha anulada" : "hora sin sincronizar");
-    return;
-  }
-  if (edge == AlarmInput::Edge::Fell) {
-    door_.open("alarma");
-  } else {
-    door_.close("alarma");
-  }
-}
-
 void Scheduler::runMinute(int64_t localMinute, const Settings &s) {
   switch (schedule::actionAt(s, localMinute)) {
     case schedule::Action::Open:
-      door_.open("horario");
+      actuators_.commandScheduled(ActuatorCommand::Open, "horario");
       break;
     case schedule::Action::Close:
-      door_.close("horario");
+      actuators_.commandScheduled(ActuatorCommand::Close, "horario");
       break;
     case schedule::Action::OpenSkipped:
       LOGI("horario", "Apertura omitida: fecha anulada");

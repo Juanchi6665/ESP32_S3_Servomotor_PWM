@@ -1,0 +1,218 @@
+#include "IoApi.h"
+
+#include <cstring>
+
+#include "DoorController.h"
+#include "FormParser.h"
+#include "HttpUtil.h"
+#include "Log.h"
+
+using http::Access;
+using http::Activity;
+
+namespace {
+// 6 nombres de hasta 24 bytes codificados (%XX = ×3) + flags + 6 asociaciones ≈ 780 B.
+constexpr size_t kMaxIoBody = SecureWebServer::kMaxBodyBytes;
+
+const char *commandName(ActuatorCommand c) {
+  switch (c) {
+    case ActuatorCommand::Open: return "open";
+    case ActuatorCommand::Close: return "close";
+    case ActuatorCommand::None:
+    default: return "none";
+  }
+}
+
+const char *modeName(InputMode m) { return m == InputMode::HighOnly ? "high" : "return"; }
+
+// "none" | "open,return" | "open,high" | "close,return" | "close,high"
+bool parseBinding(const char *text, InputBinding &out) {
+  if (strcmp(text, "none") == 0) {
+    out = InputBinding{};
+    return true;
+  }
+  const char *comma = strchr(text, ',');
+  if (comma == nullptr) return false;
+  const size_t actionLen = static_cast<size_t>(comma - text);
+  ActuatorCommand action;
+  if (actionLen == 4 && strncmp(text, "open", 4) == 0) {
+    action = ActuatorCommand::Open;
+  } else if (actionLen == 5 && strncmp(text, "close", 5) == 0) {
+    action = ActuatorCommand::Close;
+  } else {
+    return false;
+  }
+  InputMode mode;
+  if (strcmp(comma + 1, "return") == 0) {
+    mode = InputMode::WithReturn;
+  } else if (strcmp(comma + 1, "high") == 0) {
+    mode = InputMode::HighOnly;
+  } else {
+    return false;
+  }
+  out.action = action;
+  out.mode = mode;
+  return true;
+}
+
+// Nombre: 1-24 bytes sin caracteres de control (el búfer admite el valor codificado).
+bool readName(const char *body, const char *key, char (&out)[kIoNameSize]) {
+  char field[kIoNameSize * 3 + 1];
+  if (!http::formField(body, key, field, sizeof(field))) return false;
+  if (strlen(field) >= kIoNameSize || !isValidIoName(field, kIoNameSize)) return false;
+  strlcpy(out, field, sizeof(out));
+  return true;
+}
+
+bool readFlag(const char *body, const char *key, bool &out) {
+  char field[4];
+  return http::formField(body, key, field, sizeof(field)) && form::parseFlag(field, out);
+}
+}  // namespace
+
+IoApi::IoApi(SettingsStore &settings, ActuatorBank &actuators, InputManager &inputs, CloseSensor &sensor,
+             TimeKeeper &clock)
+    : settings_(settings), actuators_(actuators), inputs_(inputs), sensor_(sensor), clock_(clock) {}
+
+void IoApi::registerRoutes(SecureWebServer &server) {
+  server.addRoute({"/api/io", HTTP_GET, Access::Session, Activity::Background, 0, this,
+                   &http::bind<IoApi, &IoApi::getIo>});
+  server.addRoute({"/api/io", HTTP_POST, Access::Mutation, Activity::User, kMaxIoBody, this,
+                   &http::bind<IoApi, &IoApi::postIo>});
+}
+
+void IoApi::writeStatus(JsonWriter &json) const {
+  const Settings cfg = settings_.get();
+  json.beginArray("actuators");
+  for (size_t i = 0; i < kActuatorCount; ++i) {
+    const ActuatorId id = static_cast<ActuatorId>(i);
+    const ActuatorSettings &a = cfg.actuators[i];
+    const bool commandable = ActuatorBank::isCommandable(id);
+    json.beginObject();
+    json.string("id", ActuatorBank::idName(id));
+    json.string("name", a.name);  // texto del usuario: JsonWriter lo escapa
+    json.boolean("commandable", commandable);  // false = relé 2 (sigue al relé 1)
+    json.boolean("enabled", actuators_.isEnabled(id));
+    json.boolean("scheduled", commandable && a.scheduled);
+    // Relés: "open" = activado. El relé 2 es el contrario del par.
+    json.string("state", DoorController::stateName(actuators_.stateOf(id)));
+    json.boolean("pending", commandable && actuators_.closePending(id));  // cierre esperando al sensor
+    json.boolean("ready", actuators_.at(id).ready());
+    json.end();
+  }
+  json.end();
+
+  json.beginObject("sensor");  // sensor de cierre (GPIO5)
+  json.number("pin", sensor_.pin());
+  json.boolean("enabled", cfg.closeSensorEnabled);
+  json.boolean("active", sensor_.active());
+  json.end();
+
+  json.beginArray("inputs");
+  for (size_t i = 0; i < kInputCount; ++i) {
+    json.beginObject();
+    json.string("name", cfg.inputs[i].name);
+    json.number("pin", inputs_.pin(i));
+    json.boolean("high", inputs_.high(i));
+    json.boolean("holidaysOnly", cfg.inputs[i].holidaysOnly);
+    json.end();
+  }
+  json.end();
+}
+
+esp_err_t IoApi::sendIo(httpd_req_t *req, const Settings &cfg) {
+  http::HttpJsonWriter json(req);
+  json.beginObject();
+  json.number("nameMax", kIoNameSize - 1);
+  json.boolean("sensorEnabled", cfg.closeSensorEnabled);
+  json.number("sensorPin", sensor_.pin());
+  json.beginArray("actuators");
+  for (size_t i = 0; i < kActuatorCount; ++i) {
+    const ActuatorId id = static_cast<ActuatorId>(i);
+    const ActuatorSettings &a = cfg.actuators[i];
+    json.beginObject();
+    json.string("id", ActuatorBank::idName(id));
+    json.string("name", a.name);
+    json.boolean("commandable", ActuatorBank::isCommandable(id));
+    json.boolean("enabled", a.enabled);      // relé 2: no se usa (manda el relé 1)
+    json.boolean("scheduled", a.scheduled);  // relé 2: no se usa
+    json.boolean("activeLow", a.activeLow);
+    json.end();
+  }
+  json.end();
+  json.beginArray("inputs");
+  for (size_t i = 0; i < kInputCount; ++i) {
+    const InputSettings &in = cfg.inputs[i];
+    json.beginObject();
+    json.string("name", in.name);
+    json.number("pin", inputs_.pin(i));
+    json.boolean("holidaysOnly", in.holidaysOnly);
+    json.beginArray("bindings");  // índice = actuador
+    for (const InputBinding &b : in.bindings) {
+      json.beginObject();
+      json.string("action", commandName(b.action));
+      json.string("mode", modeName(b.mode));
+      json.end();
+    }
+    json.end();
+    json.end();
+  }
+  json.end();
+  json.end();
+  return json.send();
+}
+
+esp_err_t IoApi::getIo(http::Request &request) { return sendIo(request.raw, settings_.get()); }
+
+esp_err_t IoApi::postIo(http::Request &request) {
+  httpd_req_t *req = request.raw;
+  const char *body = request.body;
+  Settings next = settings_.get();  // solo se cambia la parte de E/S
+  char key[12];
+
+  for (size_t i = 0; i < kActuatorCount; ++i) {
+    const ActuatorId id = static_cast<ActuatorId>(i);
+    ActuatorSettings &a = next.actuators[i];
+    snprintf(key, sizeof(key), "a%uname", static_cast<unsigned>(i));
+    if (!readName(body, key, a.name)) return http::sendJsonError(req, "400 Bad Request", "nombre de actuador no válido");
+    if (ActuatorBank::isCommandable(id)) {  // el relé 2 no tiene habilitado ni horario propios
+      snprintf(key, sizeof(key), "a%uenabled", static_cast<unsigned>(i));
+      if (!readFlag(body, key, a.enabled)) return http::sendJsonError(req, "400 Bad Request", "enabled");
+      snprintf(key, sizeof(key), "a%uscheduled", static_cast<unsigned>(i));
+      if (!readFlag(body, key, a.scheduled)) return http::sendJsonError(req, "400 Bad Request", "scheduled");
+    }
+    if (id == ActuatorId::Servo) {
+      a.activeLow = false;  // no aplica al servo
+    } else {
+      snprintf(key, sizeof(key), "a%uactiveLow", static_cast<unsigned>(i));
+      if (!readFlag(body, key, a.activeLow)) return http::sendJsonError(req, "400 Bad Request", "activeLow");
+    }
+  }
+  if (!readFlag(body, "sensorEnabled", next.closeSensorEnabled)) {
+    return http::sendJsonError(req, "400 Bad Request", "sensorEnabled");
+  }
+
+  for (size_t i = 0; i < kInputCount; ++i) {
+    InputSettings &in = next.inputs[i];
+    snprintf(key, sizeof(key), "i%uname", static_cast<unsigned>(i));
+    if (!readName(body, key, in.name)) return http::sendJsonError(req, "400 Bad Request", "nombre de entrada no válido");
+    snprintf(key, sizeof(key), "i%uholidays", static_cast<unsigned>(i));
+    if (!readFlag(body, key, in.holidaysOnly)) return http::sendJsonError(req, "400 Bad Request", "holidays");
+    for (size_t a = 0; a < kCommandableCount; ++a) {  // servo y par de relés
+      char value[24];
+      snprintf(key, sizeof(key), "i%ub%u", static_cast<unsigned>(i), static_cast<unsigned>(a));
+      if (!http::formField(body, key, value, sizeof(value)) || !parseBinding(value, in.bindings[a])) {
+        return http::sendJsonError(req, "400 Bad Request", "asociación de entrada no válida");
+      }
+    }
+  }
+
+  const TimeKeeper::LocalTime today = clock_.now();
+  const char *error = normalizeSettings(next, today.valid ? today.ymd : 0);
+  if (error != nullptr) return http::sendJsonError(req, "400 Bad Request", error);
+  if (!settings_.save(next)) return http::sendJsonError(req, "500 Internal Server Error", "nvs");
+
+  actuators_.applySettings();  // p. ej. un relé recién deshabilitado se suelta
+  LOGI("cfg", "Entradas y salidas guardadas desde la web");
+  return sendIo(req, next);
+}

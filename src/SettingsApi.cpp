@@ -50,8 +50,8 @@ bool readHolidays(const char *body, Settings &s) {
 }
 }  // namespace
 
-SettingsApi::SettingsApi(SettingsStore &settings, DoorController &door, TimeKeeper &clock)
-    : settings_(settings), door_(door), clock_(clock) {}
+SettingsApi::SettingsApi(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock)
+    : settings_(settings), actuators_(actuators), clock_(clock) {}
 
 void SettingsApi::registerRoutes(SecureWebServer &server) {
   server.addRoute({"/api/settings", HTTP_GET, Access::Session, Activity::Background, 0, this,
@@ -79,8 +79,8 @@ esp_err_t SettingsApi::sendSettings(httpd_req_t *req, const Settings &cfg) {
   json.boolean("enabled", cfg.scheduleEnabled);
   json.string("openTime", openTime);
   json.string("closeTime", closeTime);
-  json.number("days", cfg.days);
-  json.boolean("alarmAlways", cfg.alarmOnNormalDays);
+  json.number("openDays", cfg.openDays);    // bit 0 = domingo ... bit 6 = sábado
+  json.number("closeDays", cfg.closeDays);
   json.number("tz", cfg.tzOffsetMin);
   json.number("maxHolidays", Settings::kMaxHolidays);
   json.beginArray("holidays");
@@ -141,13 +141,14 @@ esp_err_t SettingsApi::postSettings(http::Request &request) {
   if (!readClock(body, "closeTime", next.closeMinute)) {
     return http::sendJsonError(req, "400 Bad Request", "closeTime");
   }
-  if (!readUnsigned(body, "days", 3, 0x7F, number)) {
-    return http::sendJsonError(req, "400 Bad Request", "days");
+  if (!readUnsigned(body, "openDays", 3, 0x7F, number)) {
+    return http::sendJsonError(req, "400 Bad Request", "openDays");
   }
-  next.days = static_cast<uint8_t>(number);
-  if (!readFlag(body, "alarmAlways", next.alarmOnNormalDays)) {
-    return http::sendJsonError(req, "400 Bad Request", "alarmAlways");
+  next.openDays = static_cast<uint8_t>(number);
+  if (!readUnsigned(body, "closeDays", 3, 0x7F, number)) {
+    return http::sendJsonError(req, "400 Bad Request", "closeDays");
   }
+  next.closeDays = static_cast<uint8_t>(number);
   if (!readHolidays(body, next)) return http::sendJsonError(req, "400 Bad Request", "holidays");
 
   const TimeKeeper::LocalTime today = clock_.now();
@@ -155,7 +156,7 @@ esp_err_t SettingsApi::postSettings(http::Request &request) {
   if (error != nullptr) return http::sendJsonError(req, "400 Bad Request", error);
   if (!settings_.save(next)) return http::sendJsonError(req, "500 Internal Server Error", "nvs");
 
-  door_.applySettings();
+  actuators_.applySettings();  // servo y relés: calibración, nivel activo, habilitado
   LOGI("cfg", "Configuracion guardada desde la web");
   return sendSettings(req, next);
 }

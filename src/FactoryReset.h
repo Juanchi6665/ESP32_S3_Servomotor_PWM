@@ -9,7 +9,8 @@
 //   Wifi: olvida la red Wi-Fi cliente guardada (vuelve la red propia «Servo»).
 //         El reinicio cierra además las sesiones y levanta los bloqueos de login.
 //   All:  además borra el tipo de servo, ángulos, horario, fechas anuladas,
-//         zona horaria y último estado.
+//         zona horaria, nombres y asociaciones de actuadores y entradas, y el
+//         último estado del servo y de los relés.
 // En ambos casos se reinicia el ESP32.
 //
 // NO borra la contraseña de administrador, la red propia ni el certificado:

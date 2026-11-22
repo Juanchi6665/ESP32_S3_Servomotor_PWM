@@ -1,14 +1,19 @@
-// Control de apertura con servo (45/90/180/360°) — ESP32-S3 (4D Systems gen4-ESP32-S3 R8N16)
+// Control de apertura con servo y relés — ESP32-S3 (placa HW-678, clon DevKitC-1, N16R8)
 //
 // Este archivo solo contiene la configuración de hardware (pines, tiempos y
 // secretos). La lógica está en App (src/App.h): crea los módulos, los arranca
 // y los actualiza sin bloquear; loop() nunca espera.
+//
+// PINES: antes de cambiar uno, consulta docs/PINOUT.md (mapa de la placa y
+// restricciones). Al final de este bloque, un static_assert comprueba que todos
+// sean GPIO recomendados y que no se repita ninguno.
 //
 // Antes de compilar: genera include/secrets.h (ver README.md).
 
 #include <Arduino.h>
 
 #include "App.h"
+#include "BoardPins.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -24,25 +29,51 @@
 namespace {
 
 // ---------------------------------------------------------------- Ajustes ---
-constexpr uint8_t kServoPin = 9;
+// Señal del servo: J1 pin 20, junto a 5V (pin 21) y GND (pin 22).
+constexpr uint8_t kServoPin = 14;
 // El tipo de servo (45/90/180/360°) y sus pulsos se eligen en la web
 // (Ajustes → Servo) y se guardan en NVS. Debe ser un servo POSICIONAL: uno de
 // "rotación continua" no puede ir a un ángulo.
 constexpr float kServoSpeedDegPerSec = 120.0f;
 
-// Entrada de la alarma: ALTO = cerrar, BAJO = abrir (ver AlarmInput.h y README).
-constexpr uint8_t kAlarmPin = 4;
+// Entradas digitales configurables (pull-up interno; señal de 3,3 V como máximo).
+// Qué hace cada una se configura en la web (pestaña E/S). La 1 es la antigua
+// "alarma". J1 pines 04, 06 y 07.
+constexpr uint8_t kInput1Pin = 4;
+constexpr uint8_t kInput2Pin = 6;
+constexpr uint8_t kInput3Pin = 7;
 
-// Valores de fábrica con este pin a GND: soltar entre 5 y 10 s = solo Wi-Fi;
-// mantener 10 s = todo.
-constexpr uint8_t kFactoryResetPin = 5;
+// Sensor de cierre (J1 pin 05): activado = BAJO (contacto a GND). Con él
+// habilitado en la web, el servo y los relés solo cierran con el sensor activado.
+constexpr uint8_t kCloseSensorPin = 5;
+
+// Par de relés (entrada IN de un módulo de relé): J1 pines 10-11. Siempre
+// opuestos: abrir = relé 1 activado, cerrar = relé 2 activado.
+constexpr uint8_t kRelay1Pin = 17;
+constexpr uint8_t kRelay2Pin = 18;
+
+// Valores de fábrica con este pin a GND (J1 pin 19): soltar entre 5 y 10 s =
+// solo Wi-Fi; mantener 10 s = todo.
+constexpr uint8_t kFactoryResetPin = 13;
 constexpr uint32_t kFactoryResetWifiHoldMs = 5000;
 constexpr uint32_t kFactoryResetAllHoldMs = 10000;
 
-// LED RGB de la placa (WS2812) que indica el estado del Wi-Fi. En la mayoría de
-// placas ESP32-S3 N16R8 está en GPIO48; en algunas (DevKitC-1 v1.1) en GPIO38.
+// LED RGB integrado (WS2812) que indica el estado del Wi-Fi: GPIO48 en la
+// mayoría de lotes de la HW-678; en algunos, GPIO38.
 constexpr uint8_t kStatusLedPin = 48;
-constexpr uint8_t kStatusLedBrightnessPct = 5;
+
+// Comprobación de pines contra docs/PINOUT.md (GPIO 8 y 9 quedan reservados
+// para un futuro bus I2C, p. ej. un reloj DS3231).
+constexpr uint8_t kUsedPins[] = {kServoPin,  kInput1Pin, kInput2Pin,       kInput3Pin,   kCloseSensorPin,
+                                 kRelay1Pin, kRelay2Pin, kFactoryResetPin, kStatusLedPin};
+static_assert(board::allDistinct(kUsedPins), "Hay un GPIO asignado dos veces (ver docs/PINOUT.md)");
+static_assert(board::isGeneralPurpose(kServoPin) && board::isGeneralPurpose(kInput1Pin) &&
+                  board::isGeneralPurpose(kInput2Pin) && board::isGeneralPurpose(kInput3Pin) &&
+                  board::isGeneralPurpose(kCloseSensorPin) && board::isGeneralPurpose(kRelay1Pin) &&
+                  board::isGeneralPurpose(kRelay2Pin) && board::isGeneralPurpose(kFactoryResetPin),
+              "GPIO no recomendado para esta placa: consulta docs/PINOUT.md");
+static_assert(board::isOnboardRgbLed(kStatusLedPin), "El LED de estado es el RGB integrado (48 o 38)");
+constexpr uint8_t kStatusLedBrightnessPct = 5; // brillo máximo = 100 (0 = apagado)
 constexpr StatusLed::Color kLedTurquoise = {64, 224, 208};  // AP encendido
 constexpr StatusLed::Color kLedGreen = {0, 255, 0};         // AP apagado
 
@@ -65,7 +96,10 @@ constexpr char kHostname[] = "servo-esp32";
 // están declarados los campos en cada struct.
 const App::Config kConfig{
     .servo = {.pin = kServoPin, .maxSpeedDegPerSec = kServoSpeedDegPerSec},
-    .alarmPin = kAlarmPin,
+    .inputPins = {kInput1Pin, kInput2Pin, kInput3Pin},
+    .relay1Pin = kRelay1Pin,
+    .relay2Pin = kRelay2Pin,
+    .closeSensorPin = kCloseSensorPin,
     .factoryResetPin = kFactoryResetPin,
     .factoryResetWifiHoldMs = kFactoryResetWifiHoldMs,
     .factoryResetAllHoldMs = kFactoryResetAllHoldMs,

@@ -11,23 +11,7 @@ constexpr char kKeyBlob[] = "cfg";
 }  // namespace
 
 void SettingsStore::begin() {
-  // Red de seguridad: mientras el formato sea v2, Settings debe tener EXACTAMENTE
-  // la disposición de SettingsV2 (lo que hay guardado en las placas). Si esto
-  // falla al compilar, cambiaste Settings: sube kFormatVersion y sigue los
-  // pasos de SettingsMigration.h para no borrar la configuración del usuario.
-  using settings_migration::SettingsV2;
-#define SERVO_SAME_FIELD(f) (offsetof(Settings, f) == offsetof(SettingsV2, f))
-  static_assert(kFormatVersion != 2 ||
-                    (sizeof(Settings) == sizeof(SettingsV2) && SERVO_SAME_FIELD(servoRange) &&
-                     SERVO_SAME_FIELD(minPulseUs) && SERVO_SAME_FIELD(maxPulseUs) &&
-                     SERVO_SAME_FIELD(openAngle) && SERVO_SAME_FIELD(closedAngle) &&
-                     SERVO_SAME_FIELD(scheduleEnabled) && SERVO_SAME_FIELD(openMinute) &&
-                     SERVO_SAME_FIELD(closeMinute) && SERVO_SAME_FIELD(days) &&
-                     SERVO_SAME_FIELD(alarmOnNormalDays) && SERVO_SAME_FIELD(tzOffsetMin) &&
-                     SERVO_SAME_FIELD(holidayCount) && SERVO_SAME_FIELD(holidays)),
-                "Settings cambio: sube kFormatVersion y sigue SettingsMigration.h");
-#undef SERVO_SAME_FIELD
-
+  // (El static_assert que vigila el formato está en SettingsMigration.cpp.)
   std::lock_guard<std::mutex> lock(mutex_);
   prefs_.begin(kNvsNamespace, false);
   // isKey() primero: leer una clave inexistente imprime un error del framework.

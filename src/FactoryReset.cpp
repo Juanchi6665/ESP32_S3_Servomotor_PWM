@@ -3,6 +3,7 @@
 #include <Preferences.h>
 
 #include "DoorController.h"
+#include "RelayPair.h"
 #include "SettingsStore.h"
 #include "StationManager.h"
 #include "Log.h"
@@ -15,9 +16,10 @@ constexpr const char *kWifiNamespaces[] = {
     StationManager::kNvsNamespace,  // red Wi-Fi cliente guardada
 };
 constexpr const char *kAllNamespaces[] = {
-    StationManager::kNvsNamespace,  // red Wi-Fi cliente guardada
-    SettingsStore::kNvsNamespace,   // servo, ángulos, horario, fechas anuladas, zona horaria
-    DoorController::kNvsNamespace,  // último estado abierto/cerrado
+    StationManager::kNvsNamespace,   // red Wi-Fi cliente guardada
+    SettingsStore::kNvsNamespace,    // servo, horario, fechas, actuadores, entradas, zona horaria
+    DoorController::kNvsNamespace,   // último estado del servo (abierto/cerrado)
+    RelayPair::kNvsNamespace,        // último estado del par de relés
 };
 
 void clearNamespace(const char *ns) {

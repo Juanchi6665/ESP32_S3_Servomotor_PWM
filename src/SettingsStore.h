@@ -18,9 +18,9 @@ class SettingsStore {
   bool save(const Settings &settings);  // guarda en NVS y actualiza la copia en RAM
 
  private:
-  // v2 añade el tipo de servo. Para cambiar Settings sin perder la
-  // configuración del usuario, ver SettingsMigration.h (v1 no se migra).
-  static constexpr uint16_t kFormatVersion = 2;
+  // Para cambiar Settings sin perder la configuración del usuario, ver
+  // SettingsMigration.h (v1 no se migra; v2 sí).
+  static constexpr uint16_t kFormatVersion = kSettingsFormatVersion;
   static constexpr size_t kMaxBlobBytes = 512;  // mayor blob antiguo que se intenta migrar
 
   bool writeLocked(const Settings &settings);  // con mutex_ ya tomado

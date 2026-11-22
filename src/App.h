@@ -2,11 +2,15 @@
 
 #include <Arduino.h>
 
-#include "AlarmInput.h"
+#include "ActuatorBank.h"
+#include "CloseSensor.h"
 #include "DoorController.h"
 #include "FactoryReset.h"
 #include "FirmwareUpdater.h"
+#include "IoApi.h"
+#include "InputManager.h"
 #include "PanelApi.h"
+#include "RelayPair.h"
 #include "Scheduler.h"
 #include "SecureWebServer.h"
 #include "ServoController.h"
@@ -26,13 +30,17 @@
 // main.cpp solo aporta la configuración de hardware (pines, tiempos, secretos).
 //
 //   ServoController  PWM LEDC 50 Hz + rampa de velocidad.
-//   DoorController   "abrir"/"cerrar" -> ángulos configurados; recuerda el estado.
-//   SettingsStore    ángulos, horario, días y fechas anuladas (NVS).
+//   DoorController   actuador servo: "abrir"/"cerrar" -> ángulos; recuerda el estado.
+//   RelayPair        par de relés siempre opuestos (abrir = relé 1, cerrar = relé 2).
+//   CloseSensor      sensor de cierre (GPIO5, activado = BAJO).
+//   ActuatorBank     servo + par de relés: única puerta de entrada de las órdenes
+//                    (habilitado y enclavamiento de cierre con cierres pendientes).
+//   SettingsStore    servo, horario, fechas anuladas, actuadores y entradas (NVS).
 //   TimeKeeper       hora por NTP (Internet) o desde el navegador.
-//   AlarmInput       entrada de alarma con antirrebote.
+//   InputManager     3 entradas digitales -> órdenes a los actuadores asociados.
 //   FactoryReset     valores de fábrica por pin o desde la web.
 //   StatusLed        LED RGB de la placa: estado del AP y de la red Wi-Fi.
-//   Scheduler        aplica horario, fechas anuladas y alarma.
+//   Scheduler        aplica el horario a los actuadores que lo tienen activado.
 //   WifiSupervisor   punto de acceso Wi-Fi propio (WPA2/WPA3) con reintentos.
 //   StationManager   escaneo y conexión opcional a otra red (elegida desde la web).
 //   WifiReport       toda la info del Wi-Fi por el monitor serie.
@@ -43,7 +51,10 @@ class App {
  public:
   struct Config {
     ServoController::Config servo;
-    uint8_t alarmPin;
+    uint8_t inputPins[kInputCount];  // entradas digitales configurables (pull-up)
+    uint8_t relay1Pin;
+    uint8_t relay2Pin;
+    uint8_t closeSensorPin;          // sensor de cierre (pull-up, activado = BAJO)
     uint8_t factoryResetPin;
     uint32_t factoryResetWifiHoldMs;  // soltar entre este tiempo y el siguiente = solo Wi-Fi
     uint32_t factoryResetAllHoldMs;   // mantener hasta aquí = todo
@@ -77,10 +88,13 @@ class App {
   ServoController servo_;
   SettingsStore settings_;
   TimeKeeper clock_;
-  AlarmInput alarm_;
   FactoryReset factoryReset_;
   StatusLed statusLed_;
   DoorController door_;
+  RelayPair relays_;
+  CloseSensor closeSensor_;
+  ActuatorBank actuators_;
+  InputManager inputs_;
   Scheduler scheduler_;
   WifiSupervisor wifi_;
   StationManager station_;
@@ -91,6 +105,7 @@ class App {
   SystemApi systemApi_;
   WifiApi wifiApi_;
   SettingsApi settingsApi_;
+  IoApi ioApi_;
   PanelApi panelApi_;
 
   uint32_t lastHeartbeatMs_ = 0;

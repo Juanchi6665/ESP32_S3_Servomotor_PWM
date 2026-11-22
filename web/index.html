@@ -10,12 +10,23 @@
 <nav class="tabs" role="tablist">
 <button type="button" role="tab" id="tabControl" aria-selected="true" aria-controls="paneControl">Control</button>
 <button type="button" role="tab" id="tabSchedule" aria-selected="false" aria-controls="paneSchedule">Horario</button>
+<button type="button" role="tab" id="tabIo" aria-selected="false" aria-controls="paneIo">E/S</button>
 <button type="button" role="tab" id="tabSettings" aria-selected="false" aria-controls="paneSettings">Ajustes</button>
 </nav>
 <div class="notice" id="apBanner" role="status" hidden></div>
 
 <section id="paneControl" role="tabpanel">
+<div class="notice" id="pendingBanner" role="status" hidden></div>
+<div class="card">
+<h2>Todos los actuadores habilitados</h2>
+<div class="actions tight">
+<button type="button" class="btn btn-primary" id="btnOpenAll">ABRIR TODO</button>
+<button type="button" class="btn btn-outline" id="btnCloseAll">CERRAR TODO</button>
+</div>
+</div>
+
 <div class="card hero">
+<div class="io-head"><h2 id="servoName">Servo</h2><span class="tag off" id="servoOff" hidden>DESHABILITADO</span><span class="tag" id="servoPending" hidden>CIERRE PENDIENTE</span></div>
 <svg class="gauge" viewBox="0 0 220 220" aria-hidden="true">
 <circle class="g-track" id="gTrack" cx="110" cy="110" r="90" transform="rotate(-90 110 110)"/>
 <circle class="g-arc" id="gArc" cx="110" cy="110" r="90" transform="rotate(-90 110 110)" stroke-dasharray="0 566"/>
@@ -36,13 +47,20 @@
 <button type="button" class="btn btn-outline" id="btnClose">CERRAR</button>
 </div>
 
+<div id="relays"></div>
+
+<div class="card">
+<h2>Sensor y entradas</h2>
+<ul class="io-list"><li><span id="sensorText">Sensor de cierre</span><span class="tag off" id="sensorTag">—</span></li></ul>
+<ul class="io-list io-inputs" id="inputsList"></ul>
+</div>
+
 <div class="card">
 <dl class="grid">
 <div><dt>Hora del equipo</dt><dd id="iClock">—</dd></div>
 <div><dt>Próxima acción</dt><dd id="iNext">—</dd></div>
-<div><dt>Alarma (GPIO<span id="iAlarmPin">4</span>)</dt><dd id="iAlarm">—</dd></div>
 <div><dt>Hoy</dt><dd id="iToday">—</dd></div>
-<div class="span"><dt>Última acción</dt><dd id="iLast">—</dd></div>
+<div><dt>Última acción del servo</dt><dd id="iLast">—</dd></div>
 </dl>
 </div>
 
@@ -62,27 +80,49 @@
 <div><label for="sOpen">Hora de apertura</label><input type="time" id="sOpen" required></div>
 <div><label for="sClose">Hora de cierre</label><input type="time" id="sClose" required></div>
 </div>
-<label>Días</label>
-<p class="hint">Marca los días en que abre. Si el cierre es antes que la apertura (horario nocturno), cierra a la mañana siguiente.</p>
-<div class="days" id="sDays"></div>
+<div class="row days-head"><label>Días de apertura</label>
+<span class="day-presets"><button type="button" class="btn btn-ghost btn-small" data-days="sOpenDays" data-mask="127">Todos</button><button type="button" class="btn btn-ghost btn-small" data-days="sOpenDays" data-mask="62">L–V</button></span></div>
+<div class="days" id="sOpenDays"></div>
+<div class="row days-head"><label>Días de cierre</label>
+<span class="day-presets"><button type="button" class="btn btn-ghost btn-small" data-days="sCloseDays" data-mask="127">Todos</button><button type="button" class="btn btn-ghost btn-small" data-days="sCloseDays" data-mask="62">L–V</button></span></div>
+<div class="days" id="sCloseDays"></div>
+<p class="hint">Cada uno se elige por separado: por ejemplo, abrir solo de lunes a viernes e intentar cerrar todos los días. Si cierras de madrugada (después de medianoche), marca el día en que ocurre el cierre.</p>
+<p class="hint" id="schedTargets">—</p>
 </div>
 
 <div class="card">
 <h2>Fechas anuladas</h2>
-<p class="hint">Esos días <strong>no se abre</strong> a la hora programada: solo con el botón ABRIR o al quitar la alarma. El cierre programado sí se hace.</p>
+<p class="hint">Esos días <strong>no se abre</strong> a la hora programada: solo con los botones o con una entrada. El cierre programado sí se hace.</p>
 <div class="inline"><div><label for="hDate">Fecha</label><input type="date" id="hDate"></div>
 <button type="button" class="btn btn-small" id="hAdd">Añadir</button></div>
 <ul class="chips" id="hList"></ul>
 </div>
 
-<div class="card">
-<h2>Alarma</h2>
-<p class="hint">Entrada GPIO<span id="hAlarmPin">4</span>: en ALTO (alarma puesta) cierra; en BAJO (alarma quitada) abre. Actúa solo cuando cambia.</p>
-<label class="check"><input type="checkbox" id="sAlarmAlways"><span>Usar la alarma también en días normales (por defecto solo en fechas anuladas)</span></label>
-</div>
-
 <button type="button" class="btn btn-primary wide" id="saveSchedule">GUARDAR HORARIO</button>
 <p class="msg" id="scheduleMsg" role="status"></p>
+</section>
+
+<section id="paneIo" role="tabpanel" hidden>
+<div class="card">
+<h2>Sensor de cierre</h2>
+<p class="hint">Activado = su pin a GND (BAJO). <strong>Habilitado:</strong> el servo y los relés solo cierran con el sensor activado; si se pide cerrar sin él, el cierre queda <strong>pendiente</strong> y se hace solo en cuanto el sensor se activa (una orden de abrir lo cancela). Con el cable cortado el sensor no se activa. <strong>Deshabilitado:</strong> se cierra sin condición.</p>
+<div id="ioSensor"></div>
+</div>
+
+<div class="card">
+<h2>Actuadores</h2>
+<p class="hint"><strong>Deshabilitado:</strong> ignora el horario, las entradas y los botones (un relé queda suelto). <strong>Horario:</strong> lo abre y cierra el horario automático. <strong>Relés:</strong> trabajan en par y siempre opuestos: <strong>abrir</strong> = relé 1 activado y relé 2 suelto; <strong>cerrar</strong> = relé 1 suelto y relé 2 activado. El relé 2 sigue al 1 (no tiene órdenes propias). Marca «activo en BAJO» en cada relé cuyo módulo se active con nivel bajo.</p>
+<div id="ioActuators"></div>
+</div>
+
+<div class="card">
+<h2>Entradas digitales</h2>
+<p class="hint">Cada entrada actúa solo cuando <strong>cambia</strong> de nivel. Para cada actuador elige qué hace al pasar a ALTO. <strong>Con vuelta:</strong> al volver a BAJO hace lo contrario. <strong>Solo ALTO:</strong> al volver a BAJO no hace nada. Con el cable cortado la entrada queda en ALTO: asocia a ALTO la acción segura.</p>
+<div id="ioInputs"></div>
+</div>
+
+<button type="button" class="btn btn-primary wide" id="saveIo">GUARDAR E/S</button>
+<p class="msg" id="ioMsg" role="status"></p>
 </section>
 
 <section id="paneSettings" role="tabpanel" hidden>
@@ -141,8 +181,8 @@
 <div class="card danger">
 <h2>Valores de fábrica</h2>
 <p class="hint"><strong>Solo Wi-Fi:</strong> olvida la red Wi-Fi guardada (vuelve la red «<span class="apSsid">Servo</span>») y cierra las sesiones. Conserva servo, ángulos y horario.<br>
-<strong>Todo:</strong> además borra el tipo de servo, los ángulos, el horario y las fechas anuladas.<br>
-Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">Servo</span>». Con el GPIO<span id="rPin">5</span> a GND: soltar a los <span id="rWifiHold">5</span> s = solo Wi-Fi; mantener <span id="rAllHold">10</span> s = todo.</p>
+<strong>Todo:</strong> además borra el tipo de servo, los ángulos, el horario, las fechas anuladas y los nombres y asociaciones de E/S.<br>
+Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">Servo</span>». Con el GPIO<span id="rPin">13</span> a GND: soltar a los <span id="rWifiHold">5</span> s = solo Wi-Fi; mantener <span id="rAllHold">10</span> s = todo.</p>
 <label for="rPass">Confirma con la contraseña de administrador</label>
 <input type="password" id="rPass" autocomplete="current-password" maxlength="128">
 <div class="two">

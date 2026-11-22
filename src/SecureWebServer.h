@@ -30,7 +30,7 @@ class SecureWebServer {
     const char *keyPem;   // clave privada (PEM)
   };
 
-  static constexpr size_t kMaxRoutes = 20;       // = max_uri_handlers del servidor
+  static constexpr size_t kMaxRoutes = 24;       // = max_uri_handlers (unos bytes por ruta)
   static constexpr size_t kMaxBodyBytes = 1024;  // cuerpo máximo de cualquier ruta
 
   SecureWebServer(WebAuth &auth, const TlsMaterial &tls);

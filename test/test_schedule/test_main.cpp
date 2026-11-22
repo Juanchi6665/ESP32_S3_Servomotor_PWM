@@ -1,4 +1,5 @@
-// Pruebas del calendario (LocalTime) y de las reglas del horario (ScheduleRules).
+// Pruebas del calendario (LocalTime) y de las reglas del horario (ScheduleRules):
+// días de apertura y de cierre independientes.
 // Los minutos de referencia se calcularon aparte con Python (datetime, UTC):
 //   viernes 2026-11-20 20:00 = 29920080      sábado 2026-11-21 06:00 = 29920680
 //   domingo 2026-11-22 00:00 = 29921760      lunes  2026-11-23 06:00 = 29923560
@@ -15,12 +16,15 @@ constexpr int64_t kFri2000 = 29920080;  // viernes 20 nov 2026, 20:00
 constexpr int64_t kSat0600 = 29920680;  // sábado 21 nov 2026, 06:00
 constexpr int64_t kSun0000 = 29921760;  // domingo 22 nov 2026, 00:00
 constexpr int64_t kMon0600 = 29923560;  // lunes 23 nov 2026, 06:00
-constexpr uint8_t kWeekdays = 0b0111110;  // lunes a viernes
+constexpr uint8_t kWeekdays = 0b0111110;    // lunes a viernes
+constexpr uint8_t kTueToSat = 0b1111100;    // martes a sábado
+constexpr uint8_t kEveryDay = 0b1111111;
 
-Settings overnight() {  // abre 20:00, cierra 06:00, L-V
+Settings overnight() {  // abre 20:00 L-V, cierra 06:00 la mañana siguiente (M-S)
   Settings s;
   s.scheduleEnabled = true;
-  s.days = kWeekdays;
+  s.openDays = kWeekdays;
+  s.closeDays = kTueToSat;
   s.openMinute = 20 * 60;
   s.closeMinute = 6 * 60;
   return s;
@@ -29,7 +33,8 @@ Settings overnight() {  // abre 20:00, cierra 06:00, L-V
 Settings daytime() {  // abre 08:00, cierra 20:00, L-V
   Settings s;
   s.scheduleEnabled = true;
-  s.days = kWeekdays;
+  s.openDays = kWeekdays;
+  s.closeDays = kWeekdays;
   s.openMinute = 8 * 60;
   s.closeMinute = 20 * 60;
   return s;
@@ -75,14 +80,32 @@ static void test_daytime_schedule() {
   TEST_ASSERT_EQUAL(schedule::Action::Open, schedule::actionAt(s, kMon0600 + 120));
 }
 
-static void test_overnight_closes_next_morning() {
+static void test_overnight_with_own_close_days() {
   const Settings s = overnight();
-  TEST_ASSERT_TRUE(schedule::isOvernight(s));
   TEST_ASSERT_EQUAL(schedule::Action::Open, schedule::actionAt(s, kFri2000));
-  // Sábado no está marcado, pero el cierre es de la apertura del viernes.
+  // Sábado marcado como día de cierre (aunque no de apertura): cierra.
   TEST_ASSERT_EQUAL(schedule::Action::Close, schedule::actionAt(s, kSat0600));
-  // Lunes 06:00: su "dueño" es el domingo (no marcado, no abrió): no hay cierre.
+  // Lunes no es día de cierre: no cierra a las 06:00.
   TEST_ASSERT_EQUAL(schedule::Action::None, schedule::actionAt(s, kMon0600));
+}
+
+static void test_close_every_day_open_weekdays() {
+  // El caso pedido: intentar cerrar todos los días, abrir solo L-V.
+  Settings s = daytime();
+  s.closeDays = kEveryDay;
+  TEST_ASSERT_EQUAL(schedule::Action::None, schedule::actionAt(s, kSat0600 + 120));   // sábado 08:00
+  TEST_ASSERT_EQUAL(schedule::Action::Close, schedule::actionAt(s, kSat0600 + 840));  // sábado 20:00
+  TEST_ASSERT_EQUAL(schedule::Action::Close, schedule::actionAt(s, kSun0000 + 1200)); // domingo 20:00
+  // Próxima acción desde el sábado 07:00: el cierre del sábado (no hay apertura).
+  schedule::Next next = schedule::nextAction(s, kSat0600 + 60);
+  TEST_ASSERT_EQUAL(DoorState::Closed, next.action);
+  TEST_ASSERT_EQUAL_INT64(kSat0600 + 840, next.localMinute);
+  // Solo días de cierre (ninguno de apertura) también es un horario válido.
+  s.openDays = 0;
+  next = schedule::nextAction(s, kMon0600);
+  TEST_ASSERT_TRUE(next.valid);
+  TEST_ASSERT_EQUAL(DoorState::Closed, next.action);
+  TEST_ASSERT_EQUAL_INT64(kMon0600 + 840, next.localMinute);
 }
 
 static void test_holiday_skips_open_but_still_closes() {
@@ -99,7 +122,8 @@ static void test_disabled_does_nothing() {
   TEST_ASSERT_EQUAL(schedule::Action::None, schedule::actionAt(s, kFri2000));
   TEST_ASSERT_FALSE(schedule::nextAction(s, kFri2000).valid);
   s = daytime();
-  s.days = 0;
+  s.openDays = 0;
+  s.closeDays = 0;
   TEST_ASSERT_FALSE(schedule::nextAction(s, kFri2000).valid);
 }
 
@@ -140,7 +164,8 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_calendar);
   RUN_TEST(test_daytime_schedule);
-  RUN_TEST(test_overnight_closes_next_morning);
+  RUN_TEST(test_overnight_with_own_close_days);
+  RUN_TEST(test_close_every_day_open_weekdays);
   RUN_TEST(test_holiday_skips_open_but_still_closes);
   RUN_TEST(test_disabled_does_nothing);
   RUN_TEST(test_next_action);

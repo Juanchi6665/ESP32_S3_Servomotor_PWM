@@ -1,13 +1,49 @@
 #include "SettingsMigration.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 namespace settings_migration {
 
+// Red de seguridad: mientras el formato sea v5, Settings debe tener EXACTAMENTE
+// la disposición de SettingsV5 (lo que hay guardado en las placas). Si esto
+// falla al compilar, cambiaste Settings: sube kSettingsFormatVersion y sigue los
+// pasos de SettingsMigration.h para no borrar la configuración del usuario.
+#define SERVO_SAME(T, Old, f) (offsetof(T, f) == offsetof(Old, f))
+static_assert(kSettingsFormatVersion != 5 ||
+                  (sizeof(Settings) == sizeof(SettingsV5) && SERVO_SAME(Settings, SettingsV5, servoRange) &&
+                   SERVO_SAME(Settings, SettingsV5, minPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV5, maxPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV5, openAngle) &&
+                   SERVO_SAME(Settings, SettingsV5, closedAngle) &&
+                   SERVO_SAME(Settings, SettingsV5, scheduleEnabled) &&
+                   SERVO_SAME(Settings, SettingsV5, openMinute) &&
+                   SERVO_SAME(Settings, SettingsV5, closeMinute) &&
+                   SERVO_SAME(Settings, SettingsV5, openDays) && SERVO_SAME(Settings, SettingsV5, closeDays) &&
+                   SERVO_SAME(Settings, SettingsV5, tzOffsetMin) &&
+                   SERVO_SAME(Settings, SettingsV5, holidayCount) &&
+                   SERVO_SAME(Settings, SettingsV5, holidays) &&
+                   SERVO_SAME(Settings, SettingsV5, actuators) && SERVO_SAME(Settings, SettingsV5, inputs) &&
+                   SERVO_SAME(Settings, SettingsV5, closeSensorEnabled) &&
+                   sizeof(ActuatorSettings) == sizeof(ActuatorV3) &&
+                   SERVO_SAME(ActuatorSettings, ActuatorV3, enabled) &&
+                   SERVO_SAME(ActuatorSettings, ActuatorV3, scheduled) &&
+                   SERVO_SAME(ActuatorSettings, ActuatorV3, activeLow) &&
+                   sizeof(InputSettings) == sizeof(InputV4) &&
+                   SERVO_SAME(InputSettings, InputV4, holidaysOnly) &&
+                   SERVO_SAME(InputSettings, InputV4, bindings) && sizeof(InputBinding) == sizeof(BindingV3) &&
+                   sizeof(ActuatorCommand) == 1 && sizeof(InputMode) == 1),
+              "Settings cambio: sube kSettingsFormatVersion y sigue SettingsMigration.h");
+#undef SERVO_SAME
+
 namespace {
-Settings fromV2(const SettingsV2 &old) {
-  Settings s;  // lo que no exista en v2 queda con su valor por defecto
+// Desplaza cada día marcado al día siguiente (sábado -> domingo).
+uint8_t nextDays(uint8_t days) { return static_cast<uint8_t>(((days << 1) | (days >> 6)) & 0x7F); }
+
+// Campos comunes del servo, horario y fechas (v2, v3 y v4 tenían un único `days`).
+template <class Old>
+void copyCommon(const Old &old, Settings &s) {
   s.servoRange = old.servoRange;
   s.minPulseUs = old.minPulseUs;
   s.maxPulseUs = old.maxPulseUs;
@@ -16,12 +52,81 @@ Settings fromV2(const SettingsV2 &old) {
   s.scheduleEnabled = old.scheduleEnabled;
   s.openMinute = old.openMinute;
   s.closeMinute = old.closeMinute;
-  s.days = old.days;
-  s.alarmOnNormalDays = old.alarmOnNormalDays;
+  // Antes había un solo juego de días (los de apertura) y, en horario nocturno
+  // (cierre antes que apertura), el cierre se hacía a la mañana siguiente. Con
+  // días de cierre propios, eso es: cierre = el día siguiente a cada apertura.
+  s.openDays = old.days;
+  s.closeDays = old.closeMinute < old.openMinute ? nextDays(old.days) : old.days;
   s.tzOffsetMin = old.tzOffsetMin;
   const size_t count = std::min<size_t>(old.holidayCount, Settings::kMaxHolidays);
   std::copy(old.holidays, old.holidays + count, s.holidays);
   s.holidayCount = static_cast<uint8_t>(count);
+}
+
+InputBinding toBinding(const BindingV3 &b) {
+  InputBinding out;
+  out.action = static_cast<ActuatorCommand>(b.action);  // normalizeSettings valida el rango
+  out.mode = static_cast<InputMode>(b.mode);
+  return out;
+}
+
+Settings fromV2(const SettingsV2 &old) {
+  Settings s;  // lo que no exista en v2 queda con su valor por defecto
+  copyCommon(old, s);
+  // La "alarma" (GPIO4) pasa a ser la Entrada 1 asociada al servo con el mismo
+  // comportamiento (ALTO cierra, BAJO abre). Los relés empiezan deshabilitados
+  // y el sensor de cierre, deshabilitado (valores por defecto).
+  s.inputs[0].bindings[static_cast<size_t>(ActuatorId::Servo)] = {ActuatorCommand::Close,
+                                                                   InputMode::WithReturn};
+  s.inputs[0].holidaysOnly = !old.alarmOnNormalDays;
+  return s;
+}
+
+Settings fromV3(const SettingsV3 &old) {
+  Settings s;
+  copyCommon(old, s);
+  for (size_t i = 0; i < kActuatorCount; ++i) {
+    ActuatorSettings &a = s.actuators[i];
+    memcpy(a.name, old.actuators[i].name, sizeof(a.name));
+    a.name[sizeof(a.name) - 1] = '\0';
+    a.enabled = old.actuators[i].enabled;
+    a.scheduled = old.actuators[i].scheduled;
+    a.activeLow = old.actuators[i].activeLow;
+  }
+  // v3 tenía 4 entradas (GPIO 4, 5, 6, 7). GPIO5 pasa a ser el sensor de cierre:
+  // la entrada 2 se descarta y la 3 y la 4 pasan a ser la 2 y la 3. De cada
+  // asociación se conservan las del servo y del relé 1 (ahora el par de relés).
+  const size_t kept[kInputCount] = {0, 2, 3};
+  for (size_t i = 0; i < kInputCount; ++i) {
+    const InputV3 &in = old.inputs[kept[i]];
+    InputSettings &out = s.inputs[i];
+    memcpy(out.name, in.name, sizeof(out.name));
+    out.name[sizeof(out.name) - 1] = '\0';
+    out.holidaysOnly = in.holidaysOnly;
+    for (size_t a = 0; a < kCommandableCount; ++a) out.bindings[a] = toBinding(in.bindings[a]);
+  }
+  s.closeSensorEnabled = false;  // nuevo: deshabilitado hasta que se cablee
+  return s;
+}
+Settings fromV4(const SettingsV4 &old) {
+  Settings s;
+  copyCommon(old, s);
+  for (size_t i = 0; i < kActuatorCount; ++i) {
+    ActuatorSettings &a = s.actuators[i];
+    memcpy(a.name, old.actuators[i].name, sizeof(a.name));
+    a.name[sizeof(a.name) - 1] = '\0';
+    a.enabled = old.actuators[i].enabled;
+    a.scheduled = old.actuators[i].scheduled;
+    a.activeLow = old.actuators[i].activeLow;
+  }
+  for (size_t i = 0; i < kInputCount; ++i) {
+    InputSettings &out = s.inputs[i];
+    memcpy(out.name, old.inputs[i].name, sizeof(out.name));
+    out.name[sizeof(out.name) - 1] = '\0';
+    out.holidaysOnly = old.inputs[i].holidaysOnly;
+    for (size_t a = 0; a < kCommandableCount; ++a) out.bindings[a] = toBinding(old.inputs[i].bindings[a]);
+  }
+  s.closeSensorEnabled = old.closeSensorEnabled;
   return s;
 }
 }  // namespace
@@ -33,6 +138,20 @@ bool migrate(uint16_t version, const uint8_t *blob, size_t size, Settings &out) 
       SettingsV2 old;
       memcpy(&old, blob, sizeof(old));
       out = fromV2(old);
+      return true;
+    }
+    case 3: {
+      if (size != sizeof(SettingsV3)) return false;
+      SettingsV3 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV3(old);
+      return true;
+    }
+    case 4: {
+      if (size != sizeof(SettingsV4)) return false;
+      SettingsV4 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV4(old);
       return true;
     }
     default:  // v1 y desconocidas: no se pueden convertir

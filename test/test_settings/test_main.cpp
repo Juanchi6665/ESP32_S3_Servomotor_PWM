@@ -92,12 +92,157 @@ static void test_migrates_v2_blob() {
   TEST_ASSERT_EQUAL_UINT16(170, s.openAngle);
   TEST_ASSERT_TRUE(s.scheduleEnabled);
   TEST_ASSERT_EQUAL_UINT16(19 * 60, s.closeMinute);
-  TEST_ASSERT_EQUAL_UINT8(0x41, s.days);
-  TEST_ASSERT_TRUE(s.alarmOnNormalDays);
+  TEST_ASSERT_EQUAL_UINT8(0x41, s.openDays);   // horario de día: mismos días
+  TEST_ASSERT_EQUAL_UINT8(0x41, s.closeDays);  // para abrir y para cerrar
   TEST_ASSERT_EQUAL_INT16(60, s.tzOffsetMin);
   TEST_ASSERT_EQUAL(1, s.holidayCount);
   TEST_ASSERT_EQUAL_UINT32(20261225, s.holidays[0]);
+
+  // v2 -> v3: la alarma pasa a ser la Entrada 1 -> Servo -> Cerrar, con vuelta.
+  // "También en días normales" (alarmOnNormalDays = true) -> sin "solo fechas anuladas".
+  TEST_ASSERT_FALSE(s.inputs[0].holidaysOnly);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[0].action);
+  TEST_ASSERT_EQUAL(InputMode::WithReturn, s.inputs[0].bindings[0].mode);
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[0].bindings[1].action);  // relés: sin asociar
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[1].bindings[0].action);  // entradas nuevas
+  // El servo sigue habilitado y con horario; los relés nuevos empiezan deshabilitados.
+  TEST_ASSERT_TRUE(s.actuators[0].enabled);
+  TEST_ASSERT_TRUE(s.actuators[0].scheduled);
+  TEST_ASSERT_FALSE(s.actuators[1].enabled);
+  TEST_ASSERT_FALSE(s.actuators[2].enabled);
+  TEST_ASSERT_FALSE(s.closeSensorEnabled);  // el sensor de cierre nuevo no bloquea nada
   TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v3_blob() {
+  using namespace settings_migration;
+  SettingsV3 old{};
+  old.servoRange = 180;
+  old.minPulseUs = 500;
+  old.maxPulseUs = 2500;
+  old.openAngle = 150;
+  old.closedAngle = 20;
+  old.openMinute = 8 * 60;
+  old.closeMinute = 20 * 60;
+  old.days = 0x3E;
+  old.tzOffsetMin = -180;
+  old.holidayCount = 1;
+  old.holidays[0] = 20270101;
+  const char *actuatorNames[3] = {"Portón", "Luz", "Sirena"};
+  for (int i = 0; i < 3; ++i) {
+    strcpy(old.actuators[i].name, actuatorNames[i]);
+    old.actuators[i].enabled = true;
+    old.actuators[i].scheduled = (i != 2);
+    old.actuators[i].activeLow = (i == 2);
+  }
+  // v3: 4 entradas en GPIO 4, 5, 6, 7; asociaciones a servo, relé 1 y relé 2.
+  const char *inputNames[4] = {"Alarma", "Pulsador", "Barrera", "Llave"};
+  for (int i = 0; i < 4; ++i) {
+    strcpy(old.inputs[i].name, inputNames[i]);
+    old.inputs[i].holidaysOnly = (i == 0);
+  }
+  old.inputs[0].bindings[0] = {2, 0};  // Alarma -> servo cerrar, con vuelta
+  old.inputs[2].bindings[1] = {1, 1};  // Barrera -> relé 1 abrir, solo ALTO
+  old.inputs[3].bindings[2] = {1, 0};  // Llave -> relé 2 (desaparece: el relé 2 sigue al 1)
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(3, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(150, s.openAngle);
+  TEST_ASSERT_EQUAL_UINT32(20270101, s.holidays[0]);
+  TEST_ASSERT_EQUAL_STRING("Portón", s.actuators[0].name);
+  TEST_ASSERT_EQUAL_STRING("Sirena", s.actuators[2].name);
+  TEST_ASSERT_TRUE(s.actuators[2].activeLow);
+  // GPIO5 ("Pulsador") pasa a ser el sensor de cierre: se descarta.
+  TEST_ASSERT_EQUAL_STRING("Alarma", s.inputs[0].name);
+  TEST_ASSERT_EQUAL_STRING("Barrera", s.inputs[1].name);
+  TEST_ASSERT_EQUAL_STRING("Llave", s.inputs[2].name);
+  TEST_ASSERT_TRUE(s.inputs[0].holidaysOnly);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[0].action);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Open, s.inputs[1].bindings[1].action);  // relé 1 = el par
+  TEST_ASSERT_EQUAL(InputMode::HighOnly, s.inputs[1].bindings[1].mode);
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[2].bindings[0].action);
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[2].bindings[1].action);
+  TEST_ASSERT_FALSE(s.closeSensorEnabled);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v4_blob() {
+  using namespace settings_migration;
+  SettingsV4 old{};
+  old.servoRange = 90;
+  old.minPulseUs = 1000;
+  old.maxPulseUs = 2000;
+  old.openAngle = 80;
+  old.closedAngle = 5;
+  old.scheduleEnabled = true;
+  old.openMinute = 20 * 60;  // horario nocturno: abre 20:00...
+  old.closeMinute = 6 * 60;  // ...y cierra 06:00 de la mañana siguiente
+  old.days = 0b1100010;      // lunes, viernes y sábado
+  old.tzOffsetMin = 60;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Portón" : i == 1 ? "Luz" : "Freno");
+  old.actuators[1].enabled = true;
+  old.actuators[2].activeLow = true;
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "Barrera" : "Llave");
+  old.inputs[1].bindings[1] = {2, 1};  // Barrera -> relés cerrar, solo ALTO
+  old.closeSensorEnabled = true;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(4, blob, sizeof(blob), s));
+  // Antes el cierre nocturno pertenecía al día de la apertura: ahora son los
+  // días siguientes (martes, sábado y domingo). Mismo comportamiento.
+  TEST_ASSERT_EQUAL_UINT8(0b1100010, s.openDays);
+  TEST_ASSERT_EQUAL_UINT8(0b1000101, s.closeDays);
+  TEST_ASSERT_EQUAL_STRING("Freno", s.actuators[2].name);
+  TEST_ASSERT_TRUE(s.actuators[1].enabled);
+  TEST_ASSERT_TRUE(s.actuators[2].activeLow);
+  TEST_ASSERT_EQUAL_STRING("Barrera", s.inputs[1].name);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[1].bindings[1].action);
+  TEST_ASSERT_EQUAL(InputMode::HighOnly, s.inputs[1].bindings[1].mode);
+  TEST_ASSERT_TRUE(s.closeSensorEnabled);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migration_keeps_holidays_only_alarm() {
+  settings_migration::SettingsV2 old{};
+  old.servoRange = 360;
+  old.minPulseUs = 500;
+  old.maxPulseUs = 2500;
+  old.openAngle = 90;
+  old.closeMinute = 60;
+  old.alarmOnNormalDays = false;  // valor por defecto de v2: solo fechas anuladas
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+  Settings s;
+  TEST_ASSERT_TRUE(settings_migration::migrate(2, blob, sizeof(blob), s));
+  TEST_ASSERT_TRUE(s.inputs[0].holidaysOnly);
+}
+
+static void test_io_names_and_bindings() {
+  TEST_ASSERT_TRUE(isValidIoName("Portón", 25));
+  TEST_ASSERT_FALSE(isValidIoName("", 25));
+  TEST_ASSERT_FALSE(isValidIoName("con\nsalto", 25));
+  const char full[25] = {'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',
+                         'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x'};
+  TEST_ASSERT_FALSE(isValidIoName(full, sizeof(full)));  // sin '\0' dentro
+
+  Settings s;
+  TEST_ASSERT_EQUAL_STRING("Servo", s.actuators[0].name);
+  TEST_ASSERT_EQUAL_STRING("Entrada 3", s.inputs[2].name);
+  TEST_ASSERT_FALSE(s.closeSensorEnabled);  // por defecto no bloquea cierres
+  s.actuators[1].name[0] = '\0';
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+
+  s = Settings{};
+  s.inputs[2].bindings[1].action = static_cast<ActuatorCommand>(7);  // valor fuera de rango
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+
+  s = Settings{};
+  s.inputs[2].bindings[1].mode = static_cast<InputMode>(2);
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
 }
 
 static void test_rejects_unknown_or_truncated_blobs() {
@@ -115,6 +260,10 @@ int main() {
   RUN_TEST(test_rejects_inconsistent_values);
   RUN_TEST(test_sorts_dedups_and_drops_past_dates);
   RUN_TEST(test_migrates_v2_blob);
+  RUN_TEST(test_migrates_v3_blob);
+  RUN_TEST(test_migrates_v4_blob);
+  RUN_TEST(test_migration_keeps_holidays_only_alarm);
+  RUN_TEST(test_io_names_and_bindings);
   RUN_TEST(test_rejects_unknown_or_truncated_blobs);
   return UNITY_END();
 }

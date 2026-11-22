@@ -9,10 +9,9 @@
 // configuración y un instante en "minutos locales desde 1970", así que se
 // prueba en el PC. Scheduler lo aplica en marcha.
 //
-//  - Días marcados = días en que ABRE. Abre a openMinute y cierra a closeMinute.
-//  - Horario nocturno (cierre antes que apertura, p. ej. 20:00 -> 06:00): el
-//    cierre pertenece a la apertura del día anterior, así que se hace aunque
-//    ese día no esté marcado (viernes 20:00 abre -> sábado 06:00 cierra).
+//  - Apertura: a openMinute los días marcados en openDays.
+//  - Cierre: a closeMinute los días marcados en closeDays (independientes: p. ej.
+//    intentar cerrar todos los días y abrir solo de lunes a viernes).
 //  - Fecha anulada: no abre; el cierre sí se hace.
 namespace schedule {
 
@@ -29,8 +28,7 @@ struct Next {
   int64_t localMinute;  // minutos locales desde 1970
 };
 
-bool isMarkedDay(const Settings &s, int weekday);  // 0 = domingo
-bool isOvernight(const Settings &s);               // cierre antes que apertura
+bool isMarkedDay(uint8_t days, int weekday);  // 0 = domingo
 
 // Qué toca hacer exactamente en este minuto.
 Action actionAt(const Settings &s, int64_t localMinute);

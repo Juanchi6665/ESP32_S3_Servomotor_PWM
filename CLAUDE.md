@@ -1,7 +1,8 @@
 # ServoGate (proyecto "ESP32_S3_Servomotor_PWM") — contexto para Claude
 
 Firmware ESP32-S3 que abre/cierra con un servo desde una web HTTPS, con horario,
-fechas anuladas, alarma por GPIO, AP propio + Wi-Fi cliente y valores de fábrica.
+fechas anuladas, par de relés opuestos, sensor de cierre, 3 entradas digitales, AP propio +
+Wi-Fi cliente y valores de fábrica.
 
 ## Cómo usar este contexto (léelo primero)
 
@@ -19,7 +20,10 @@ fechas anuladas, alarma por GPIO, AP propio + Wi-Fi cliente y valores de fábric
 
 ## Entorno y comandos
 
-- Placa `4d_systems_esp32s3_gen4_r8n16` (8 MB PSRAM, consola USB nativa HWCDC).
+- Placa física: **ESP32-S3 HW-678** (clon DevKitC-1, módulo N16R8, 3,3 V). Definición
+  PlatformIO `4d_systems_esp32s3_gen4_r8n16` (qio_opi, 16 MB: encaja con el módulo).
+  Consola USB nativa HWCDC. **Mapa de pines: `docs/PINOUT.md` — leerlo SIEMPRE antes de
+  asignar o cambiar un GPIO.**
   Plataforma fijada pioarduino `55.03.31` = Arduino-ESP32 **3.3.0** + ESP-IDF **5.5**.
 - Compilar (desde la carpeta del proyecto):
   `~/.platformio/penv/Scripts/pio.exe run -e 4d_systems_esp32s3_gen4_r8n16`
@@ -56,13 +60,14 @@ fechas anuladas, alarma por GPIO, AP propio + Wi-Fi cliente y valores de fábric
 ```
 loop() → App::update [tarea Arduino]          tarea HTTPS (esp_https_server, 1 tarea)
   servo.update ─ rampa PWM LEDC               SecureWebServer handlers
-  scheduler.update ─ alarma(GPIO4) + horario    ├─ WebAuth (sesión, CSRF, PBKDF2, bloqueos)
-       └→ DoorController.open/close             ├─ DoorController / SettingsStore
+  closeSensor/inputs.update ─ GPIO5 / 4,6,7      ├─ WebAuth (sesión, CSRF, PBKDF2, bloqueos)
+  scheduler.update ─ horario                    ├─ ActuatorBank / DoorController / SettingsStore
+       └→ ActuatorBank → servo / relé 1 / relé 2 (respeta "habilitado")
   station.update ─ escaneo/conexión STA         ├─ StationManager.request*() (solo encola)
   wifi.update(staConectada, staConfigurada)     ├─ TimeKeeper.submitBrowserTime
   web.update (arranque + reintentos)            ├─ FactoryReset.request()
   statusLed / wifiReport / heartbeat / consola  └─ FirmwareUpdater start/write/finish
-  factoryReset.update ─ pin GPIO5 + borrado
+  factoryReset.update ─ pin GPIO13 + borrado
   firmware.update ─ confirma OTA a prueba / reinicio pendiente
 Tarea de eventos Wi-Fi: callbacks de WifiSupervisor/StationManager (solo atómicos + log)
 Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
@@ -72,14 +77,31 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   (inicializadores designados, en el orden de los campos). `App` es dueña de todos
   los módulos (miembros en orden de dependencias; cada uno recibe referencias en su
   constructor) y los arranca/actualiza. Patrón común: `begin()` + `update(nowMs)`
-  no bloqueante. Entradas digitales: `DebouncedInput` (lo usan AlarmInput y FactoryReset).
+  no bloqueante. Entradas digitales: `DebouncedInput` (lo usan InputManager y FactoryReset).
+- **Actuadores:** interfaz `Actuator` (open/close/state/ready/applySettings) con dos
+  implementaciones que reciben órdenes (`kCommandableCount = 2`, índice = ActuatorId):
+  `DoorController` (servo) y `RelayPair` (relé 1 + relé 2 SIEMPRE opuestos: abrir =
+  relé 1 activado, cerrar = relé 2 activado; al cambiar suelta primero y activa después;
+  estado en NVS "relays"/"pair"; deshabilitado = los dos sueltos). `ActuatorId::Relay2`
+  solo existe para nombre y nivel activo: no recibe órdenes (`NotCommandable`).
+  TODA orden (horario, entradas, web) pasa por `ActuatorBank`, único sitio que aplica
+  "deshabilitado = ignora" y el **enclavamiento de cierre**: con `closeSensorEnabled` y el
+  `CloseSensor` (GPIO5, activado = BAJO) no activado, cerrar devuelve `Pending` y queda en
+  `CloseInterlock` (puro); `ActuatorBank::update()` (loop) lo ejecuta al activarse el
+  sensor; abrir lo cancela. No se persiste. La posición manual del servo no se bloquea.
+  Antes de todo eso, abrir lo abierto o cerrar lo cerrado devuelve `AlreadyOpen`/`AlreadyClosed`
+  (sin efecto ni pendiente; servo en Manual no cuenta). `/api/door` devuelve `command[]`
+  con el resultado de cada actuador y la web lo muestra (aviso naranja `showInfo`).
+  `InputManager`: 3 `DebouncedInput`; en cada flanco aplica `input_rules` (puro) a cada
+  asociación entrada→(servo, par de relés).
 - **Web:** `SecureWebServer` = TLS + router + login/logout + estáticos. La API está en
-  controladores (`PanelApi`, `SettingsApi`, `WifiApi`, `SystemApi`) que registran sus
+  controladores (`PanelApi`, `SettingsApi`, `IoApi`, `WifiApi`, `SystemApi`) que registran sus
   rutas en el constructor de `App`.
 - **Código puro (sin Arduino/IDF, probado en el PC):** `FormParser`, `JsonWriter`,
   `Settings` (struct + validación; el NVS está en `SettingsStore`), `SettingsMigration`,
   `LocalTime` (calendario propio, sin gmtime), `ScheduleRules` (qué toca en un minuto y
-  próxima acción; `Scheduler` solo lo aplica) y `DoorState.h`. Mantenerlos sin
+  próxima acción; `Scheduler` solo lo aplica), `InputRules` (orden de cada flanco,
+  "solo fechas anuladas"), `Actuator.h` y `DoorState.h`. Mantenerlos sin
   `Arduino.h`: si una regla nueva se puede expresar como función pura, va aquí con su test.
 - **OTA:** `FirmwareUpdater` escribe el `.sgota` en la partición libre
   (`OTA_WITH_SEQUENTIAL_WRITES`), SHA-256 al vuelo y firma ECDSA con la clave de
@@ -88,18 +110,22 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   la web en marcha, o fuerza la vuelta atrás a los 5 min si no está sano.
 - **Hilos:** la web corre en otra tarea. Regla: lo compartido es `std::atomic` o va
   bajo `std::mutex` (SettingsStore, DoorController, StationManager, Scheduler,
-  ServoController: calibración + objetivo juntos). Orden de bloqueo: puerta → servo.
+  ServoController: calibración + objetivo juntos, RelayPair, ActuatorBank: cierres
+  pendientes). Orden de bloqueo: banco → puerta → servo; banco → relés → settings.
   WebAuth no es thread-safe a propósito: solo lo usa la tarea HTTPS.
   StationManager: la web solo deja peticiones; la radio se toca solo en `update()`.
 - **Hora:** sistema en UTC; hora local = UTC + `tzOffsetMin` desglosada con
   `LocalTime::fromLocalEpoch` (no se usa `TZ`/`setenv`, no es seguro entre tareas).
   Prioridad NTP > navegador (6 h).
 - **Persistencia:** ver tabla NVS en CODEMAP. `Settings` se guarda como blob con
-  `kFormatVersion` (hoy 2). Cambiar el struct exige subir la versión (un
-  `static_assert` en `SettingsStore::begin` no compila si no) y, gracias a
-  `SettingsMigration` (copia congelada `SettingsV2` + `migrate()`), la
-  configuración guardada se convierte y se conserva. Sin migración (p. ej. desde
-  v1) vuelve a valores por defecto: avisar al usuario.
+  `kSettingsFormatVersion` (hoy 5: días de apertura y de cierre separados). Cambiar
+  el struct exige subir la versión (un `static_assert` en `SettingsMigration.cpp`, que
+  compila también en los tests, lo vigila contra la copia congelada `SettingsV5`) y
+  `migrate()` convierte lo guardado (v2→v4: la alarma pasa a Entrada 1 → Servo → Cerrar
+  con vuelta; v3→v4: se descarta la entrada de GPIO5, las de GPIO6/7 pasan a 2/3 y se
+  descartan las asociaciones al relé 2; sensor deshabilitado; v2..v4→v5: openDays =
+  days y closeDays = days, o el día siguiente si el horario era nocturno). Sin migración (p. ej.
+  desde v1) vuelve a valores por defecto: avisar.
 - **Logs:** `src/Log.h` → `LOGE/LOGW/LOGI/LOGD("tag", "formato", ...)` (sin `\n`;
   nivel con `-DSERVO_LOG_LEVEL`, por defecto 3 = info). Los bloques de informe
   (WifiReport, resumen y latido de App) usan `Serial` directamente.
@@ -153,21 +179,31 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - **Ruta nueva:** método `esp_err_t metodo(http::Request &)` en el controlador que
   corresponda (`*Api`) y `server.addRoute({uri, HTTP_x, Access::…, Activity::…,
   maxBody, this, &http::bind<Clase, &Clase::metodo>})` en su `registerRoutes`
-  (`kMaxRoutes = 20`, en uso: ver CODEMAP). El handler lee campos de `request.body`
+  (`kMaxRoutes = 24`, en uso: ver CODEMAP). El handler lee campos de `request.body`
   con `http::formField` + `form::parse*` y responde con `HttpJsonWriter` /
   `sendJsonError` → JS con `post()` → comentario de rutas del controlador.
 - **Dato nuevo en /api/state:** en `PanelApi::sendState` o en el `writeStatus` del
-  controlador dueño del dato (WifiApi, SystemApi) → JS `render()`.
+  controlador dueño del dato (IoApi, WifiApi, SystemApi) → JS `render()`.
+- **Campo nuevo de E/S (actuador o entrada):** `Settings.h` (struct + versión +
+  migración) → `IoApi::sendIo` y `IoApi::postIo` (claves `a<N>…`/`i<N>…`; el cuerpo de
+  `/api/io` va cerca de 1 KB: medir antes de añadir texto) → JS `renderIo`/`saveIo`.
 - **Módulo nuevo:** miembro en `App.h` (después de sus dependencias), construirlo en
   la lista de `App::App`, `begin()`/`update()` en `App::begin`/`App::update`; si
   necesita ajustes de hardware, campo en `App::Config` y valor en `main.cpp`.
 - **Módulo nuevo con NVS:** `static constexpr char kNvsNamespace[]` público en su
   clase y añadirlo (la constante, no el texto) a la lista que corresponda en
   `FactoryReset.cpp` (CODEMAP marca "**NO**" si falta).
-- **Pin nuevo:** `constexpr` en `main.cpp` + campo en `App::Config`. Usados: 4 (alarma), 5 (reset), 9 (servo),
-  48 (LED RGB WS2812; sin confirmar en la placa del usuario, alternativa 38).
-  Accesibles en el conector gen4 (según el proyecto Indoor test): 10, 11, 13, 15.
-  Evitar 0/3/45/46 (arranque), 19/20 (USB), 26–37 (flash/PSRAM).
+- **Pin nuevo o cambio de pin:** leer **`docs/PINOUT.md`** (mapa físico J1/J3, pines
+  prohibidos, criterios) → elegir un GPIO seguro y libre → `constexpr` en `main.cpp` (+
+  campo en `App::Config` si es nuevo) y añadirlo a `kUsedPins` → actualizar la tabla de
+  `docs/PINOUT.md` y *Conexiones* del README. `src/BoardPins.h` + `static_assert` en
+  `main.cpp` rechazan pines no recomendados o repetidos. Usados: 4/6/7 (entradas),
+  5 (sensor de cierre), 17/18 (par de relés), 14 (servo), 13 (reset), 48 (LED integrado;
+  alternativa 38).
+  Reservados: 8/9 (I2C para un futuro DS3231). Todo el cableado en J1.
+- **Actuador nuevo:** clase que herede de `Actuator` → subir `kActuatorCount` (cambia
+  `Settings`: nueva versión + migración) → miembro en `App` y en el constructor de
+  `ActuatorBank` → `idName` → NVS en `FactoryReset` si guarda estado → web.
 - **Cambiar hostname/IP del AP:** `kHostname`/`kApIp` + regenerar secretos con el
   mismo `--hostname`/`--ip` (el certificado debe coincidir).
 - **Lógica pura nueva / prueba nueva:** archivo sin `Arduino.h` → añadirlo a
@@ -181,6 +217,8 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 ## Lecciones (bugs reales ya resueltos)
 
 - HWCDC descarta lo escrito si el monitor no está abierto → resumen al conectar (`serviceConsole`).
+- Core 3.x: `digitalWrite` antes de `pinMode` NO escribe (solo da error de periman) → para fijar
+  el nivel de reposo de una salida antes de habilitarla, `gpio_set_level` y después `pinMode`.
 - `Referrer-Policy: no-referrer` hace que el navegador envíe `Origin: null` en formularios → login 403.
 - iOS rechaza sin opción certificados > 825 días contados desde `not_before`.
 - El escaneo Wi-Fi saca la radio del canal del AP → timeouts en la web: 120 ms/canal y JS tolerante.
@@ -200,8 +238,9 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - El sondeo de `/api/state` (1,5 s) y el envío automático de `/api/time` (10 min) renovaban la
   inactividad: la sesión nunca caducaba con la pestaña abierta → `Activity::Background` no la renueva.
 - `kMaxLoginBody` de 256 no cabía una contraseña de 128 símbolos codificada (`%XX` = ×3) → 512.
-- Horario nocturno (cierre < apertura): el cierre se evaluaba con su propio día y el fin de semana
-  quedaba abierto → el cierre pertenece al día de la apertura (`schedule::isOvernight`).
+- Horario nocturno (cierre < apertura) con un solo juego de días: el fin de semana quedaba
+  abierto → se resolvió primero con "el cierre pertenece al día de la apertura" y después (v5)
+  con días de apertura y de cierre independientes (`openDays`/`closeDays`).
 - `URLSearchParams` codifica la coma como `%2C`: el búfer de 11 B/fecha no cabía con
   más de ~34 fechas anuladas y guardar fallaba ("holidays") → 13 B/fecha (`kEncodedDatesSize`).
 - El core Arduino confirma un firmware OTA "a prueba" antes de `setup()` (`initArduino`), lo que
@@ -214,12 +253,22 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - AP «Servo» WPA2/WPA3 + PMF, máx. 2 clientes, IP fija 192.168.4.1; se apaga al estar en otra red.
 - Servo seleccionable 45/90/180/360° (por defecto 360°, 500–2500 µs; 45/90 → 1000–2000 µs).
 - Abrir/cerrar a ángulos configurables; horario con días; fechas anuladas = sin
-  apertura automática (el cierre programado sí); alarma GPIO4: ALTO cierra, BAJO
-  abre, solo por flanco y solo en fechas anuladas (opción: todos los días).
-  Los días marcados son los de apertura: en horario nocturno el cierre se hace a la
-  mañana siguiente aunque ese día no esté marcado.
+  apertura automática (el cierre programado sí).
+- Servo y par de relés con nombre, habilitado y "lo controla el horario". Los relés
+  trabajan juntos y siempre opuestos (cerrar = relé 1 abierto/suelto + relé 2 activado);
+  el relé 2 es esclavo (solo nombre y "activo en BAJO"). 3 entradas (GPIO4/6/7) con
+  nombre y "solo fechas anuladas"; cada una se asocia al servo y/o a los relés con
+  Abrir/Cerrar y "con vuelta" o "solo ALTO". Solo actúan por flanco. La antigua alarma
+  = Entrada 1 → Servo → Cerrar con vuelta. Web: botones del servo, de los relés y
+  generales (todos los habilitados).
+- Sensor de cierre en GPIO5 (no configurable, solo habilitar/deshabilitar; viene
+  deshabilitado): activado = BAJO. Con él habilitado, el servo y los relés solo cierran
+  con el sensor activado; si no, el cierre queda PENDIENTE con aviso y se ejecuta al
+  activarse; abrir lo cancela. Deshabilitado = cierra sin condición.
+- Horario: días de apertura y días de cierre elegidos por separado (p. ej. cerrar todos
+  los días y abrir solo L–V). Un cierre de madrugada se marca en el día en que ocurre.
 - Hora por NTP o desde el navegador; zona horaria del navegador.
-- Valores de fábrica GPIO5: soltar a 5–10 s = solo Wi-Fi; 10 s = todo. Web: dos
+- Valores de fábrica GPIO13: soltar a 5–10 s = solo Wi-Fi; 10 s = todo. Web: dos
   botones (Wi-Fi / Todo) con contraseña.
 - LED RGB (5 % brillo): AP encendido = turquesa (parpadeo lento sin clientes, fijo
   con clientes); AP apagado = verde (parpadeo lento sin la otra red, fijo conectado).

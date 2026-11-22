@@ -309,7 +309,9 @@ def build(root: Path) -> str:
         defs = {name.split("::")[-1]: no for no, name in parse_definitions(text[f])[0]}
         for m in route_re.finditer(joined):
             uri, method, access, activity, body, cls, fn = m.groups()
-            body_value = sizes.get(body.split("::")[-1], body)
+            body_value = body
+            for _ in range(4):  # resuelve constantes encadenadas (kMaxIoBody = Clase::kMaxBodyBytes)
+                body_value = sizes.get(body_value.split("::")[-1], body_value)
             routes.append((uri, method, access, activity, body_value, f"{cls}::{fn}",
                            f"{rel(f)}:{defs.get(fn, joined.count(chr(10), 0, m.start()) + 1)}"))
     if routes:

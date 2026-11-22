@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DoorController.h"
+#include "ActuatorBank.h"
 #include "HttpRoute.h"
 #include "SecureWebServer.h"
 #include "SettingsStore.h"
@@ -12,7 +12,7 @@
 //   POST /api/time       hora y zona horaria del navegador (la web la envía sola)
 class SettingsApi {
  public:
-  SettingsApi(SettingsStore &settings, DoorController &door, TimeKeeper &clock);
+  SettingsApi(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock);
 
   void registerRoutes(SecureWebServer &server);
 
@@ -23,6 +23,6 @@ class SettingsApi {
   esp_err_t sendSettings(httpd_req_t *req, const Settings &cfg);
 
   SettingsStore &settings_;
-  DoorController &door_;
+  ActuatorBank &actuators_;
   TimeKeeper &clock_;
 };

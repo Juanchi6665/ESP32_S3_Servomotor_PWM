@@ -18,12 +18,17 @@
   const SCALE_STEP = { 45: 15, 90: 30, 180: 45, 360: 90 };  // marcas grandes y etiquetas
   // Pulsos habituales de cada tipo (punto de partida; cada modelo puede variar).
   const typicalPulses = (range) => (range <= 90 ? [1000, 2000] : [500, 2500]);
-  const SOURCES = { web: 'la web', horario: 'el horario', alarma: 'la alarma', arranque: 'el arranque' };
+  const SOURCES = { web: 'la web', horario: 'el horario', arranque: 'el arranque' };
+  const ACTION_LABELS = [['none', 'Nada'], ['open', 'Abrir'], ['close', 'Cerrar']];
+  const MODE_LABELS = [['return', 'Con vuelta'], ['high', 'Solo ALTO']];
+  const STATE_LABELS = { open: 'ABIERTO', closed: 'CERRADO', manual: 'MANUAL' };
   const CLOCK_SOURCES = { ntp: 'Internet (NTP)', browser: 'tu dispositivo', retained: 'memoria interna', none: 'sin fuente' };
 
   let csrf = '';
   let state = null;
   let cfg = null;              // configuración tal como está guardada en el ESP32
+  let ioCfg = null;            // configuración de E/S guardada (pestaña E/S)
+  let ioUi = null;             // campos del formulario de E/S
   let holidays = [];           // lista en edición (se guarda con "Guardar horario")
   let dragging = false;
   let lastSendAt = 0;
@@ -67,13 +72,18 @@
   }
 
   let toastTimer = null;
-  function showError(message) {
+  // Aviso flotante: rojo para errores, naranja para información.
+  function showToast(message, isInfo) {
     const box = $('error');
     box.textContent = message || '';
+    box.className = 'toast' + (isInfo ? ' info' : '');
+    box.setAttribute('role', isInfo ? 'status' : 'alert');
     box.hidden = !message;
     clearTimeout(toastTimer);
     if (message) toastTimer = setTimeout(() => { box.hidden = true; }, 6000);
   }
+  const showError = (message) => showToast(message, false);
+  const showInfo = (message) => showToast(message, true);
 
   function setMsg(id, text, isError) {
     const el = $(id);
@@ -82,7 +92,8 @@
   }
 
   // ------------------------------------------------------- pestañas ---
-  const tabs = [['tabControl', 'paneControl'], ['tabSchedule', 'paneSchedule'], ['tabSettings', 'paneSettings']];
+  const tabs = [['tabControl', 'paneControl'], ['tabSchedule', 'paneSchedule'], ['tabIo', 'paneIo'],
+    ['tabSettings', 'paneSettings']];
   function selectTab(tabId) {
     for (const [t, p] of tabs) {
       $(t).setAttribute('aria-selected', String(t === tabId));
@@ -218,8 +229,21 @@
     $('angleTarget').textContent = door.target;
     $('legOpen').textContent = door.open;
     $('legClosed').textContent = door.closed;
-    $('btnOpen').disabled = !door.ready;
-    $('btnClose').disabled = !door.ready;
+    const servo = s.actuators[0];
+    $('servoName').textContent = servo.name;
+    $('servoOff').hidden = servo.enabled;
+    $('btnOpen').disabled = !door.ready || !servo.enabled;
+    $('btnClose').disabled = !door.ready || !servo.enabled;
+    $('angle').disabled = !servo.enabled;
+    $('servoPending').hidden = !servo.pending;
+    renderRelays(s.actuators);
+    renderInputs(s.inputs, s.sensor);
+    renderPending(s.actuators, s.sensor);
+    const scheduled = s.actuators.filter((a) => a.commandable && a.enabled && a.scheduled)
+      .map((a) => (a.id === 'relay1' ? 'los relés' : a.name));
+    $('schedTargets').textContent = scheduled.length
+      ? 'Actúa sobre: ' + scheduled.join(', ') + ' (se elige en la pestaña E/S).'
+      : 'Ningún actuador habilitado lo usa (se elige en la pestaña E/S).';
 
     $('angle').max = String(door.max);
     if (!dragging && pendingAngle === null) {
@@ -244,9 +268,6 @@
     // Nombre real de la red propia (está en secrets.h y puede no ser «Servo»).
     for (const el of document.querySelectorAll('.apSsid')) el.textContent = s.ap.ssid;
     renderFirmware(s.firmware);
-    $('iAlarmPin').textContent = s.alarm.pin;
-    $('hAlarmPin').textContent = s.alarm.pin;
-    $('iAlarm').textContent = s.alarm.high ? 'Puesta (alto)' : 'Quitada (bajo)';
 
     const today = $('iToday');
     today.replaceChildren();
@@ -264,7 +285,7 @@
     const last = s.last;
     const verbs = { open: 'Abierto', closed: 'Cerrado', manual: 'Posición manual' };
     $('iLast').textContent = last.source
-      ? verbs[last.state] + ' por ' + (SOURCES[last.source] || last.source) + (last.at ? ' · ' + friendlyAt(last.at, clock.now) : '')
+      ? verbs[last.state] + ' por ' + sourceLabel(last.source, s.inputs) + (last.at ? ' · ' + friendlyAt(last.at, clock.now) : '')
       : '—';
 
     renderSta(s.sta);
@@ -273,14 +294,287 @@
     $('link').textContent = 'En línea · ' + s.clients + ' disp.';
   }
 
+  // "entrada 2" -> nombre que le dio el usuario.
+  function sourceLabel(source, inputs) {
+    const m = /^entrada (\d)$/.exec(source);
+    if (m && inputs[Number(m[1]) - 1]) return 'la entrada «' + inputs[Number(m[1]) - 1].name + '»';
+    return SOURCES[source] || source;
+  }
+
+  // ------------------------------------------- relés y entradas ---
+  const relayUiPair = {};  // tarjeta del par de relés en Control
+
+  function relayTag(el, on) {
+    el.textContent = on ? 'ACTIVADO' : 'suelto';
+    el.className = 'tag' + (on ? '' : ' off');
+  }
+
+  // Los relés trabajan en par (siempre opuestos): una sola tarjeta con los
+  // botones del par (orden al relé 1) y el estado de cada relé.
+  function renderRelays(actuators) {
+    const r1 = actuators.find((a) => a.id === 'relay1');
+    const r2 = actuators.find((a) => a.id === 'relay2');
+    if (!r1 || !r2) return;
+    const ui = relayUiPair;
+    if (!ui.card) {
+      ui.card = document.createElement('div');
+      ui.card.className = 'card relay';
+      const head = document.createElement('div');
+      head.className = 'io-head';
+      ui.title = document.createElement('h2');
+      ui.tag = document.createElement('span');
+      ui.pending = document.createElement('span');
+      ui.pending.className = 'tag';
+      ui.pending.textContent = 'CIERRE PENDIENTE';
+      head.append(ui.title, ui.tag, ui.pending);
+      const states = document.createElement('div');
+      states.className = 'relay-states';
+      ui.r1Name = document.createElement('span');
+      ui.r1Tag = document.createElement('span');
+      ui.r2Name = document.createElement('span');
+      ui.r2Tag = document.createElement('span');
+      states.append(ui.r1Name, ui.r1Tag, ui.r2Name, ui.r2Tag);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      ui.open = document.createElement('button');
+      ui.open.type = 'button';
+      ui.open.className = 'btn btn-primary';
+      ui.open.textContent = 'ABRIR';
+      ui.open.addEventListener('click', () => sendDoor({ action: 'open', target: 'relay1' }));
+      ui.close = document.createElement('button');
+      ui.close.type = 'button';
+      ui.close.className = 'btn btn-outline';
+      ui.close.textContent = 'CERRAR';
+      ui.close.addEventListener('click', () => sendDoor({ action: 'close', target: 'relay1' }));
+      actions.append(ui.open, ui.close);
+      ui.card.append(head, states, actions);
+      $('relays').append(ui.card);
+    }
+    ui.title.textContent = 'Relés';
+    ui.tag.textContent = r1.enabled ? STATE_LABELS[r1.state] : 'DESHABILITADOS';
+    ui.tag.className = 'tag' + (r1.enabled && r1.state === 'open' ? '' : ' off');
+    ui.pending.hidden = !r1.pending;
+    ui.r1Name.textContent = r1.name + ':';
+    relayTag(ui.r1Tag, r1.state === 'open');
+    ui.r2Name.textContent = r2.name + ':';
+    relayTag(ui.r2Tag, r2.state === 'open');
+    ui.open.disabled = !r1.enabled;
+    ui.close.disabled = !r1.enabled;
+  }
+
+  function renderInputs(inputs, sensor) {
+    $('sensorText').textContent = 'Sensor de cierre · GPIO' + sensor.pin +
+      (sensor.enabled ? '' : ' · deshabilitado (no bloquea)');
+    $('sensorTag').textContent = sensor.active ? 'ACTIVADO' : 'no activado';
+    $('sensorTag').className = 'tag' + (sensor.active ? '' : ' off');
+
+    const list = $('inputsList');
+    if (list.children.length !== inputs.length) {
+      list.replaceChildren();
+      for (let i = 0; i < inputs.length; i++) {
+        const li = document.createElement('li');
+        const text = document.createElement('span');
+        const tag = document.createElement('span');
+        li.append(text, tag);
+        list.append(li);
+      }
+    }
+    inputs.forEach((input, i) => {
+      const [text, tag] = list.children[i].children;
+      text.textContent = input.name + ' · GPIO' + input.pin + (input.holidaysOnly ? ' · solo fechas anuladas' : '');
+      tag.textContent = input.high ? 'ALTO' : 'BAJO';
+      tag.className = 'tag' + (input.high ? '' : ' off');
+    });
+  }
+
+  // Aviso de cierres esperando al sensor de cierre.
+  function renderPending(actuators, sensor) {
+    const waiting = actuators.filter((a) => a.pending).map((a) => (a.id === 'relay1' ? 'los relés' : a.name));
+    const banner = $('pendingBanner');
+    banner.hidden = waiting.length === 0;
+    if (waiting.length) {
+      banner.textContent = 'Cierre pendiente de ' + waiting.join(' y ') + ': se hará en cuanto se active el sensor de cierre (GPIO' +
+        sensor.pin + '). Una orden de abrir lo cancela.';
+    }
+  }
+
+  // Pestaña E/S: el formulario se construye al cargar y tras guardar (no en cada sondeo,
+  // para no pisar lo que el usuario está editando).
+  function checkbox(labelText, checked) {
+    const label = document.createElement('label');
+    label.className = 'check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    const span = document.createElement('span');
+    span.textContent = labelText;
+    label.append(input, span);
+    return { label, input };
+  }
+
+  function nameField(id, labelText, value, max) {
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    const label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = id;
+    input.maxLength = max;
+    input.value = value;
+    input.autocomplete = 'off';
+    wrap.append(label, input);
+    return { wrap, input };
+  }
+
+  function select(options, value, labelText) {
+    const el = document.createElement('select');
+    el.setAttribute('aria-label', labelText);
+    for (const [v, text] of options) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = text;
+      el.append(o);
+    }
+    el.value = value;
+    return el;
+  }
+
+  function hint(text) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = text;
+    return p;
+  }
+
+  function renderIo(io) {
+    ioCfg = io;
+    ioUi = { actuators: [], inputs: [], sensor: null };
+
+    const sensorBox = $('ioSensor');
+    sensorBox.replaceChildren();
+    const sensor = checkbox('Sensor de cierre habilitado (GPIO' + io.sensorPin + ', activado = BAJO)', io.sensorEnabled);
+    sensorBox.append(sensor.label);
+    ioUi.sensor = sensor.input;
+
+    const titles = { servo: 'Servo', relay1: 'Relé 1', relay2: 'Relé 2' };
+    const acts = $('ioActuators');
+    acts.replaceChildren();
+    io.actuators.forEach((a, i) => {
+      const block = document.createElement('div');
+      block.className = 'io-block';
+      const name = nameField('ioA' + i, titles[a.id] + ': nombre', a.name, io.nameMax);
+      const checks = document.createElement('div');
+      checks.className = 'checks';
+      let enabled = null;
+      let scheduled = null;
+      if (a.commandable) {
+        enabled = checkbox(a.id === 'relay1' ? 'Relés habilitados (el par)' : 'Habilitado', a.enabled);
+        scheduled = checkbox('Lo controla el horario', a.scheduled);
+        checks.append(enabled.label, scheduled.label);
+      }
+      let activeLow = null;
+      if (a.id !== 'servo') {
+        activeLow = checkbox('Módulo activo en BAJO', a.activeLow);
+        checks.append(activeLow.label);
+      }
+      block.append(name.wrap, checks);
+      if (!a.commandable) block.append(hint('Sigue al relé 1: siempre en el estado contrario.'));
+      acts.append(block);
+      ioUi.actuators.push({ name: name.input, enabled: enabled ? enabled.input : null,
+        scheduled: scheduled ? scheduled.input : null, activeLow: activeLow ? activeLow.input : null });
+    });
+
+    // Asociaciones: al servo y al par de relés (el relé 2 sigue al 1).
+    const targets = [io.actuators[0].name, 'Relés (' + io.actuators[1].name + ' / ' + io.actuators[2].name + ')'];
+    const ins = $('ioInputs');
+    ins.replaceChildren();
+    io.inputs.forEach((input, i) => {
+      const block = document.createElement('div');
+      block.className = 'io-block';
+      const name = nameField('ioI' + i, 'Entrada ' + (i + 1) + ' (GPIO' + input.pin + '): nombre', input.name, io.nameMax);
+      const holidays = checkbox('Solo en fechas anuladas', input.holidaysOnly);
+      block.append(name.wrap, holidays.label);
+      const binds = [];
+      input.bindings.forEach((b, a) => {
+        const row = document.createElement('div');
+        row.className = 'io-bind';
+        const label = document.createElement('span');
+        label.textContent = targets[a];
+        const action = select(ACTION_LABELS, b.action, 'Acción sobre ' + targets[a]);
+        const mode = select(MODE_LABELS, b.mode, 'Al volver a BAJO');
+        mode.disabled = b.action === 'none';
+        action.addEventListener('change', () => { mode.disabled = action.value === 'none'; });
+        row.append(label, action, mode);
+        block.append(row);
+        binds.push({ action, mode });
+      });
+      ins.append(block);
+      ioUi.inputs.push({ name: name.input, holidays: holidays.input, binds });
+    });
+  }
+
+  // Bytes en UTF-8 (el ESP32 admite 24 bytes por nombre; «ñ» o «é» ocupan 2).
+  const utf8Length = (text) => new TextEncoder().encode(text).length;
+
+  async function saveIo() {
+    if (!ioUi) return setMsg('ioMsg', 'Todavía cargando la configuración, prueba en un momento', true);
+    const flag = (input) => (input && input.checked ? '1' : '0');
+    const params = { sensorEnabled: flag(ioUi.sensor) };
+    const names = [...ioUi.actuators.map((a) => a.name), ...ioUi.inputs.map((i) => i.name)];
+    for (const n of names) {
+      n.value = n.value.trim();
+      if (!n.value) return setMsg('ioMsg', 'Todos los nombres son obligatorios', true);
+      if (utf8Length(n.value) > ioCfg.nameMax) return setMsg('ioMsg', '«' + n.value + '» es demasiado largo', true);
+    }
+    ioUi.actuators.forEach((a, i) => {
+      params['a' + i + 'name'] = a.name.value;
+      if (a.enabled) params['a' + i + 'enabled'] = flag(a.enabled);       // servo y par de relés
+      if (a.scheduled) params['a' + i + 'scheduled'] = flag(a.scheduled);
+      if (a.activeLow) params['a' + i + 'activeLow'] = flag(a.activeLow); // relés
+    });
+    ioUi.inputs.forEach((input, i) => {
+      params['i' + i + 'name'] = input.name.value;
+      params['i' + i + 'holidays'] = flag(input.holidays);
+      input.binds.forEach((b, a) => {
+        params['i' + i + 'b' + a] = b.action.value === 'none' ? 'none' : b.action.value + ',' + b.mode.value;
+      });
+    });
+    try {
+      renderIo(await post('/api/io', params));
+      setMsg('ioMsg', 'Guardado ✓', false);
+    } catch (err) {
+      setMsg('ioMsg', 'No se guardó: ' + err.message, true);
+    }
+  }
+
   // ---------------------------------------------------------- mando ---
   async function sendDoor(params) {
     if (!csrf) return;
     try {
-      render(await post('/api/door', params));
+      const result = await post('/api/door', params);
+      render(result);
+      reportCommand(result.command);
     } catch (err) {
       showError('No se pudo enviar la orden: ' + err.message);
     }
+  }
+
+  // Qué pasó con cada actuador: "ya está cerrado", "cierre pendiente"...
+  // (si se ejecutó normalmente no hace falta decir nada).
+  function reportCommand(results) {
+    if (!results) return;
+    const texts = [];
+    for (const r of results) {
+      const relays = r.id === 'relay1';
+      const who = relays ? 'Los relés' : '«' + r.name + '»';
+      if (r.result === 'already_open') texts.push(who + (relays ? ' ya están abiertos' : ' ya está abierto'));
+      else if (r.result === 'already_closed') texts.push(who + (relays ? ' ya están cerrados' : ' ya está cerrado'));
+      else if (r.result === 'pending') texts.push(who + ': cierre pendiente hasta que se active el sensor de cierre');
+      else if (r.result === 'disabled') texts.push(who + (relays ? ' están deshabilitados' : ' está deshabilitado'));
+    }
+    if (texts.length) showInfo(texts.join('. ') + '.');
   }
 
   // Envía el ángulo del slider sin saturar al ESP32: como mucho uno cada
@@ -299,22 +593,31 @@
   }
 
   // ------------------------------------------------ configuración ---
-  function buildDays() {
+  // Dos filas de días: apertura (sOpenDays) y cierre (sCloseDays).
+  function buildDays(containerId, label) {
     for (const [letter, bit] of DAYS) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = letter;
       b.dataset.bit = String(bit);
       b.setAttribute('aria-pressed', 'false');
-      b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
-      $('sDays').append(b);
+      b.setAttribute('aria-label', label + ' ' + letter);
+      b.addEventListener('click', () => {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        setMsg('scheduleMsg', 'Cambios sin guardar', false);
+      });
+      $(containerId).append(b);
     }
   }
 
-  function readDays() {
+  function readDays(containerId) {
     let mask = 0;
-    for (const b of $('sDays').children) if (b.getAttribute('aria-pressed') === 'true') mask |= 1 << Number(b.dataset.bit);
+    for (const b of $(containerId).children) if (b.getAttribute('aria-pressed') === 'true') mask |= 1 << Number(b.dataset.bit);
     return mask;
+  }
+
+  function writeDays(containerId, mask) {
+    for (const b of $(containerId).children) b.setAttribute('aria-pressed', String((mask & (1 << Number(b.dataset.bit))) !== 0));
   }
 
   function renderHolidays() {
@@ -390,8 +693,8 @@
     $('sEnabled').checked = c.enabled;
     $('sOpen').value = c.openTime;
     $('sClose').value = c.closeTime;
-    for (const b of $('sDays').children) b.setAttribute('aria-pressed', String((c.days & (1 << Number(b.dataset.bit))) !== 0));
-    $('sAlarmAlways').checked = c.alarmAlways;
+    writeDays('sOpenDays', c.openDays);
+    writeDays('sCloseDays', c.closeDays);
     holidays = c.holidays.slice();
     renderHolidays();
     $('aOpen').value = String(c.open);
@@ -404,8 +707,8 @@
     return {
       servoRange: String(c.servoRange), minPulse: String(c.minPulse), maxPulse: String(c.maxPulse),
       open: String(c.open), closed: String(c.closed), enabled: c.enabled ? '1' : '0',
-      openTime: c.openTime, closeTime: c.closeTime, days: String(c.days),
-      alarmAlways: c.alarmAlways ? '1' : '0', holidays: c.holidays.join(','),
+      openTime: c.openTime, closeTime: c.closeTime, openDays: String(c.openDays), closeDays: String(c.closeDays),
+      holidays: c.holidays.join(','),
     };
   }
 
@@ -422,12 +725,13 @@
   function saveSchedule() {
     const openTime = $('sOpen').value;
     const closeTime = $('sClose').value;
-    const days = readDays();
+    const openDays = readDays('sOpenDays');
+    const closeDays = readDays('sCloseDays');
     const enabled = $('sEnabled').checked;
     if (!openTime || !closeTime) return setMsg('scheduleMsg', 'Indica las dos horas', true);
     if (openTime === closeTime) return setMsg('scheduleMsg', 'Apertura y cierre no pueden ser a la misma hora', true);
-    if (enabled && days === 0) return setMsg('scheduleMsg', 'Marca al menos un día', true);
-    saveSettings({ enabled, openTime, closeTime, days, alarmAlways: $('sAlarmAlways').checked, holidays }, 'scheduleMsg');
+    if (enabled && openDays === 0 && closeDays === 0) return setMsg('scheduleMsg', 'Marca al menos un día de apertura o de cierre', true);
+    saveSettings({ enabled, openTime, closeTime, openDays, closeDays, holidays }, 'scheduleMsg');
   }
 
   function saveServo() {
@@ -467,7 +771,7 @@
     lastTimeSync = Date.now();
     try {
       const r = await post('/api/time', { epoch: String(Date.now()), tz: String(-new Date().getTimezoneOffset()) });
-      if (manual) showError(r.applied ? '' : 'El ESP32 ya tiene hora de Internet; se mantuvo esa hora.');
+      if (manual) showInfo(r.applied ? '' : 'El ESP32 ya tiene hora de Internet; se mantuvo esa hora.');
     } catch (err) {
       if (manual) showError('No se pudo sincronizar la hora: ' + err.message);
     }
@@ -639,6 +943,7 @@
       render(await request('/api/state'));
       failures = 0;
       if (!cfg) renderSettings(await request('/api/settings'));
+      if (!ioCfg) renderIo(await request('/api/io'));
       if (Date.now() - lastTimeSync > TIME_SYNC_MS) syncTime(false);
     } catch (err) {
       failures += 1;
@@ -651,13 +956,23 @@
 
   // --------------------------------------------------------- inicio ---
   buildGaugeScale(360);
-  buildDays();
+  buildDays('sOpenDays', 'Abrir el');
+  buildDays('sCloseDays', 'Cerrar el');
+  for (const b of document.querySelectorAll('[data-days]')) {
+    b.addEventListener('click', () => {
+      writeDays(b.dataset.days, Number(b.dataset.mask));
+      setMsg('scheduleMsg', 'Cambios sin guardar', false);
+    });
+  }
   buildTypes();
   renderHolidays();
   try { const saved = localStorage.getItem('tab'); if (saved && $(saved)) selectTab(saved); } catch (e) { /* nada */ }
 
-  $('btnOpen').addEventListener('click', () => sendDoor({ action: 'open' }));
-  $('btnClose').addEventListener('click', () => sendDoor({ action: 'close' }));
+  $('btnOpen').addEventListener('click', () => sendDoor({ action: 'open', target: 'servo' }));
+  $('btnClose').addEventListener('click', () => sendDoor({ action: 'close', target: 'servo' }));
+  $('btnOpenAll').addEventListener('click', () => sendDoor({ action: 'open', target: 'all' }));
+  $('btnCloseAll').addEventListener('click', () => sendDoor({ action: 'close', target: 'all' }));
+  $('saveIo').addEventListener('click', saveIo);
   $('angle').addEventListener('pointerdown', () => { dragging = true; });
   $('angle').addEventListener('change', () => { dragging = false; });
   $('angle').addEventListener('input', () => {

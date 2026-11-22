@@ -21,6 +21,35 @@ bool isSupportedServoRange(uint16_t range) {
   return range == 45 || range == 90 || range == 180 || range == 360;
 }
 
+bool isValidIoName(const char *name, size_t size) {
+  size_t len = 0;
+  while (len < size && name[len] != '\0') {
+    const unsigned char c = static_cast<unsigned char>(name[len]);
+    if (c < 0x20 || c == 0x7F) return false;  // nada de controles (saltos de línea, etc.)
+    ++len;
+  }
+  return len > 0 && len < size;  // no vacío y con su '\0' dentro
+}
+
+namespace {
+const char *validateIo(const Settings &s) {
+  for (const ActuatorSettings &a : s.actuators) {
+    if (!isValidIoName(a.name, sizeof(a.name))) return "nombre de actuador no válido";
+  }
+  for (const InputSettings &in : s.inputs) {
+    if (!isValidIoName(in.name, sizeof(in.name))) return "nombre de entrada no válido";
+    for (const InputBinding &b : in.bindings) {
+      // Los enum vienen de la web o de la flash: se comprueba su valor numérico.
+      if (static_cast<uint8_t>(b.action) > static_cast<uint8_t>(ActuatorCommand::Close) ||
+          static_cast<uint8_t>(b.mode) > static_cast<uint8_t>(InputMode::HighOnly)) {
+        return "asociación de entrada no válida";
+      }
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
 const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   // Mensajes fijos: la web los muestra tal cual.
   if (!isSupportedServoRange(s.servoRange)) return "tipo de servo no válido";
@@ -34,9 +63,10 @@ const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   if (s.openAngle == s.closedAngle) return "abierto y cerrado no pueden ser el mismo ángulo";
   if (s.openMinute >= 24 * 60 || s.closeMinute >= 24 * 60) return "hora no válida";
   if (s.openMinute == s.closeMinute) return "apertura y cierre no pueden ser a la misma hora";
-  if (s.days > 0x7F) return "días no válidos";
+  if (s.openDays > 0x7F || s.closeDays > 0x7F) return "días no válidos";
   if (s.tzOffsetMin < -12 * 60 || s.tzOffsetMin > 14 * 60) return "zona horaria no válida";
   if (s.holidayCount > Settings::kMaxHolidays) return "demasiadas fechas anuladas";
+  if (const char *error = validateIo(s)) return error;
 
   for (size_t i = 0; i < s.holidayCount; ++i) {
     if (!isValidDate(s.holidays[i])) return "fecha no válida";

@@ -47,11 +47,50 @@ esp_err_t PanelApi::postDoor(http::Request &request) {
   if (!http::formField(request.body, "action", action, sizeof(action))) {
     return http::sendJsonError(req, "400 Bad Request", "action");
   }
-  if (strcmp(action, "open") == 0) {
-    s_.door.open("web");
-  } else if (strcmp(action, "close") == 0) {
-    s_.door.close("web");
+  // target: servo | relay1 | relay2 | all (todos los habilitados). Sin target: el servo.
+  char targetText[8] = "servo";
+  if (httpd_query_key_value(request.body, "target", targetText, sizeof(targetText)) ==
+      ESP_ERR_HTTPD_RESULT_TRUNC) {
+    return http::sendJsonError(req, "400 Bad Request", "target");
+  }
+  bool all = strcmp(targetText, "all") == 0;
+  ActuatorId target = ActuatorId::Servo;
+  if (!all) {
+    bool known = false;
+    for (size_t i = 0; i < kActuatorCount && !known; ++i) {
+      if (strcmp(targetText, ActuatorBank::idName(static_cast<ActuatorId>(i))) == 0) {
+        target = static_cast<ActuatorId>(i);
+        known = true;
+      }
+    }
+    if (!known) return http::sendJsonError(req, "400 Bad Request", "target");
+  }
+
+  // Resultado de cada actuador, para que la web diga "ya está cerrado", "cierre
+  // pendiente"... (solo los que recibieron la orden).
+  CommandReport report;
+  if (strcmp(action, "open") == 0 || strcmp(action, "close") == 0) {
+    const ActuatorCommand command =
+        action[0] == 'o' ? ActuatorCommand::Open : ActuatorCommand::Close;
+    if (all) {
+      s_.actuators.commandAll(command, "web", report.results);
+      for (bool &p : report.present) p = true;
+    } else {
+      const CommandResult result = s_.actuators.command(target, command, "web");
+      if (result == CommandResult::Disabled) {
+        return http::sendJsonError(req, "409 Conflict", "actuador deshabilitado");
+      }
+      if (result == CommandResult::NotCommandable) {
+        return http::sendJsonError(req, "400 Bad Request", "el relé 2 sigue al relé 1");
+      }
+      report.present[static_cast<size_t>(target)] = true;
+      report.results[static_cast<size_t>(target)] = result;
+    }
   } else if (strcmp(action, "manual") == 0) {
+    if (all || target != ActuatorId::Servo) return http::sendJsonError(req, "400 Bad Request", "target");
+    if (!s_.actuators.isEnabled(ActuatorId::Servo)) {
+      return http::sendJsonError(req, "409 Conflict", "actuador deshabilitado");
+    }
     char angleText[4];
     uint64_t angle = 0;
     if (!http::formField(request.body, "angle", angleText, sizeof(angleText)) ||
@@ -64,10 +103,10 @@ esp_err_t PanelApi::postDoor(http::Request &request) {
   }
 
   lastCommandMs_ = now;
-  return sendState(req);
+  return sendState(req, &report);
 }
 
-esp_err_t PanelApi::sendState(httpd_req_t *req) {
+esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
   const Settings cfg = s_.settings.get();
   const int16_t tz = s_.clock.offsetMinutes();
 
@@ -111,13 +150,8 @@ esp_err_t PanelApi::sendState(httpd_req_t *req) {
   json.number("tz", tz);
   json.end();
 
-  json.beginObject("alarm");
-  json.number("pin", s_.alarm.pin());
-  json.boolean("high", s_.alarm.high());
-  json.boolean("always", cfg.alarmOnNormalDays);
-  json.end();
-
-  s_.system.writeStatus(json);  // "reset"
+  s_.io.writeStatus(json);      // "actuators", "inputs"
+  s_.system.writeStatus(json);  // "reset", "firmware"
 
   json.beginObject("today");
   json.boolean("holiday", s_.scheduler.todayIsHoliday());
@@ -134,6 +168,19 @@ esp_err_t PanelApi::sendState(httpd_req_t *req) {
   json.end();
 
   s_.wifi.writeStatus(json);  // "clients", "ap", "sta"
+
+  if (report != nullptr) {  // solo en la respuesta a una orden de la web
+    json.beginArray("command");
+    for (size_t i = 0; i < kCommandableCount; ++i) {
+      if (!report->present[i]) continue;
+      json.beginObject();
+      json.string("id", ActuatorBank::idName(static_cast<ActuatorId>(i)));
+      json.string("name", cfg.actuators[i].name);
+      json.string("result", commandResultName(report->results[i]));
+      json.end();
+    }
+    json.end();
+  }
 
   json.end();
   return json.send();

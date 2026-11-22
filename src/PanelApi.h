@@ -1,8 +1,9 @@
 #pragma once
 
-#include "AlarmInput.h"
+#include "ActuatorBank.h"
 #include "DoorController.h"
 #include "HttpRoute.h"
+#include "IoApi.h"
 #include "Scheduler.h"
 #include "SecureWebServer.h"
 #include "ServoController.h"
@@ -13,21 +14,26 @@
 #include "WifiApi.h"
 
 // API del panel de control:
-//   GET  /api/state   estado general (puerta, hora, alarma, próxima acción, Wi-Fi...)
+//   GET  /api/state   estado general (servo, actuadores, entradas, hora, próxima acción, Wi-Fi...)
 //   POST /api/door    action=open|close|manual (+ angle)
-// Las secciones de Wi-Fi y del botón de fábrica las escriben WifiApi y SystemApi.
+//                     target=servo|relay1|relay2|all (todos los habilitados); por defecto servo.
+//                     manual solo con el servo. Actuador deshabilitado -> 409.
+//                     Responde el estado + "command": [{id, name, result}] con result =
+//                     done | already_open | already_closed | pending | disabled.
+// Las secciones de E/S, Wi-Fi y sistema las escriben IoApi, WifiApi y SystemApi.
 class PanelApi {
  public:
   struct Services {
     ServoController &servo;
-    DoorController &door;
+    DoorController &door;   // posición manual y última acción del servo
+    ActuatorBank &actuators;  // abrir/cerrar (respeta "habilitado")
     SettingsStore &settings;
     Scheduler &scheduler;
     TimeKeeper &clock;
-    AlarmInput &alarm;
     const WebAuth &auth;  // solo para entregar el token CSRF a la web
     WifiApi &wifi;
     SystemApi &system;
+    IoApi &io;
   };
 
   explicit PanelApi(const Services &services);
@@ -39,7 +45,14 @@ class PanelApi {
 
   esp_err_t getState(http::Request &request);
   esp_err_t postDoor(http::Request &request);
-  esp_err_t sendState(httpd_req_t *req);
+  // Resultado de una orden por actuador (solo los que la recibieron).
+  struct CommandReport {
+    bool present[kCommandableCount] = {};
+    CommandResult results[kCommandableCount] = {};
+  };
+
+  // `report` != nullptr: añade "command": [{id, name, result}] (respuesta a /api/door).
+  esp_err_t sendState(httpd_req_t *req, const CommandReport *report = nullptr);
 
   Services s_;
   uint32_t lastCommandMs_ = 0;  // solo la tarea HTTPS
