@@ -1,0 +1,48 @@
+#pragma once
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <mutex>
+
+#include "ServoController.h"
+#include "Settings.h"
+
+enum class DoorState : uint8_t { Closed = 0, Open = 1, Manual = 2 };
+
+// Traduce "abrir" / "cerrar" a ángulos del servo según la configuración, y
+// recuerda el último estado en NVS: tras un corte de luz vuelve a esa posición
+// en lugar de moverse a un sitio inesperado.
+//
+// Lo usan la web (tarea HTTPS) y el programador (loop): todo bajo mutex.
+class DoorController {
+ public:
+  struct Action {
+    DoorState state;
+    const char *source;  // "web", "horario", "alarma" (texto fijo)
+    time_t when;         // UTC; 0 si la hora no estaba fijada
+  };
+
+  DoorController(ServoController &servo, SettingsStore &settings);
+
+  void begin(uint32_t nowMs);
+  void open(const char *source);
+  void close(const char *source);
+  void manual(uint16_t angle, const char *source);
+  // Tras guardar la configuración: aplica el tipo de servo y, si está
+  // abierto/cerrado, va a la nueva posición.
+  void applySettings();
+
+  DoorState state() const;
+  Action lastAction() const;
+  static const char *stateName(DoorState state);
+
+ private:
+  void set(DoorState state, uint16_t angle, const char *source);
+
+  ServoController &servo_;
+  SettingsStore &settings_;
+  mutable std::mutex mutex_;
+  Preferences prefs_;
+  DoorState state_ = DoorState::Closed;
+  Action last_{DoorState::Closed, nullptr, 0};
+};

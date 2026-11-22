@@ -1,0 +1,275 @@
+# ServoGate: control de apertura con servo (ESP32-S3)
+
+Firmware para la **4D Systems gen4-ESP32-S3 R8N16** (8 MB PSRAM) que abre y cierra
+con un servo **posicional de 45°, 90°, 180° o 360°** (se elige en la web) en **GPIO9**,
+desde una web HTTPS protegida con
+contraseña, con horario automático, fechas anuladas y una entrada de alarma en **GPIO4**.
+
+El ESP32 crea **su propia red Wi-Fi** (punto de acceso): te conectas a ella y abres
+`https://192.168.4.1/`. Opcionalmente puede conectarse además a otra red (para tener
+hora de Internet o usarlo desde tu red de casa).
+
+## La web
+
+- **Control:** indicador con la posición en vivo, botones **ABRIR** / **CERRAR**, hora del
+  equipo, próxima acción programada, estado de la alarma, si hoy es fecha anulada y la
+  última acción (quién la hizo: web, horario o alarma). **Posición manual** (0–360°) para
+  mover el servo a mano.
+- **Horario:** activar/desactivar, hora de apertura y de cierre, días de la semana,
+  **fechas anuladas** y opción de la alarma.
+- **Ajustes:** **tipo de servo** (45°, 90°, 180° o 360°), ángulos de *abierto* y *cerrado*
+  (con "Usar actual" para tomarlos de la posición manual), calibración avanzada de
+  pulsos, reloj, conexión a otra red Wi-Fi y cerrar sesión.
+
+### Tipo de servo y calibración
+
+Al elegir el tipo se cargan sus pulsos típicos (los puedes afinar en *Calibración
+avanzada*, entre 500 y 2500 µs):
+
+| Tipo | Pulso en 0° | Pulso en el máximo |
+|------|-------------|--------------------|
+| 45° y 90° | 1000 µs | 2000 µs |
+| 180° y 360° | 500 µs | 2500 µs |
+
+Cada modelo varía: si el servo no llega a los extremos, amplía el rango poco a poco; si
+zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido, los
+ángulos de abierto/cerrado se recortan a ese recorrido. El indicador de la web dibuja el
+ángulo real (un servo de 90° ocupa un cuarto de círculo).
+
+## Reglas de funcionamiento
+
+| Situación | Qué hace |
+|-----------|----------|
+| Día marcado, hora de apertura | Abre |
+| Día marcado, hora de cierre | Cierra |
+| **Fecha anulada**, hora de apertura | **No abre** (solo con el botón ABRIR o quitando la alarma) |
+| Fecha anulada, hora de cierre | Cierra igualmente |
+| Alarma pasa a **BAJO** (quitada) en fecha anulada | Abre |
+| Alarma pasa a **ALTO** (puesta) en fecha anulada | Cierra |
+| Alarma cambia en un día normal | Nada, salvo que actives "usar la alarma también en días normales" |
+| ESP32 apagado a la hora programada | Esa acción se pierde (no se "recupera" al encender) |
+| Corte de luz | Al volver, el servo va al último estado (abierto/cerrado) |
+| Sin hora | No se aplica el horario; los botones y la alarma (si está en "todos los días") sí funcionan |
+
+La alarma actúa **solo cuando cambia de nivel**, no de forma continua: así los botones
+de la web siguen funcionando aunque la alarma esté puesta o quitada.
+
+## La hora
+
+El ESP32 no tiene pila de reloj: sin alimentación pierde la hora. La obtiene de:
+
+1. **Internet (NTP)**, si lo conectas a una red con Internet (Ajustes → Wi-Fi). Es la más fiable.
+2. **Tu móvil o PC**, al entrar en la web (se envía sola cada 10 minutos o con el botón
+   *Sincronizar*). Se ignora si hubo hora de Internet en las últimas 6 h.
+
+La **zona horaria** se toma del dispositivo con el que entras a la web y se guarda.
+Hace falta iniciar sesión para que el navegador pueda cambiar la hora (si no, cualquiera
+conectado a la red podría adelantarla para provocar una apertura).
+
+## Conexiones
+
+| Elemento | Conectar a |
+|----------|------------|
+| Servo: señal (naranja) | GPIO9 |
+| Servo: + (rojo) | Fuente externa 5–6 V (**no** el pin 3V3 del ESP32) |
+| Servo: − (marrón/negro) | GND de la fuente **y** GND del ESP32 (masa común) |
+| Alarma | GPIO4 (ver abajo) y GND |
+| Botón de valores de fábrica | GPIO5 y GND (pulsador normalmente abierto) |
+| LED RGB de la placa (WS2812) | GPIO48 (ya integrado; en algunas placas es GPIO38) |
+
+**LED de estado del Wi-Fi** (al 50 % de brillo):
+
+| Color | Significado |
+|-------|-------------|
+| Turquesa parpadeando lento | Red propia «Servo» encendida, nadie conectado |
+| Turquesa fijo | Red «Servo» encendida, algún dispositivo conectado |
+| Verde parpadeando lento | Red «Servo» apagada y sin conexión a la otra red (se reactivará sola a los 30 s) |
+| Verde fijo | Red «Servo» apagada, conectado a la otra red Wi-Fi |
+
+Si el LED no se enciende, cambia `kStatusLedPin` a 38 en `src/main.cpp`. Si los colores
+salen cambiados (p. ej. rojo en vez de verde), el LED usa otro orden de color.
+
+**Servo:** debe ser **posicional** (va a un ángulo). Un servo de "rotación continua"
+(a veces vendido como "360°") no puede ir a un ángulo y no sirve para abrir/cerrar.
+**Antes de conectar un servo nuevo, elige su tipo en la web**: con pulsos de otro tipo
+puede forzar contra su tope. Un servo grande puede pedir más de 1 A: usa una fuente
+adecuada.
+
+**Alarma en GPIO4:** el pin tiene la resistencia *pull-up* interna activada.
+- **ALTO** = alarma puesta = cerrar. **BAJO** = alarma quitada = abrir.
+- Si el cable se corta, el pin queda en ALTO (cerrado): falla hacia el lado seguro.
+- **Máximo 3,3 V.** Si la central de alarma da 12 V, usa un **optoacoplador** (p. ej.
+  PC817) o un **relé** cuyo contacto lleve GPIO4 a GND cuando la alarma se quita. Nunca
+  conectes 12 V directamente al ESP32.
+- GPIO4 no es pin de arranque ni lo usan la flash, la PSRAM ni el USB.
+
+## Valores de fábrica
+
+Dos niveles; ambos reinician el ESP32:
+
+| Nivel | Qué borra | Pin GPIO5 a GND | Web |
+|-------|-----------|-----------------|-----|
+| **Solo Wi-Fi** | La red Wi-Fi cliente guardada (vuelve la red «Servo»). El reinicio cierra las sesiones y levanta los bloqueos de login. Conserva servo, ángulos y horario | soltar entre **5 y 10 s** | botón **SOLO WI-FI** |
+| **Todo** | Además: tipo de servo, ángulos, horario, días, fechas anuladas, zona horaria y último estado | mantener **10 s** | botón **TODO** |
+
+- **Pin:** soltar antes de 5 s cancela; el monitor serie muestra el tiempo y avisa al
+  llegar a 5 s. Si el pin ya está a GND al encender, se ignora hasta que se suelte (evita
+  borrados en bucle por un cable mal puesto).
+- **Web:** *Ajustes → Valores de fábrica*, escribiendo **otra vez la contraseña de
+  administrador** (una sesión abierta olvidada no basta para borrar nada).
+
+**No** cambia la contraseña de administrador, la red «Servo» ni el certificado: están
+grabados en el firmware (`secrets.h`). Así, quien tenga acceso físico al pin puede
+restablecer la configuración, pero no adueñarse de la web. Para cambiarlos, regenera
+`secrets.h` y vuelve a grabar.
+
+Tras restablecer **todo**, el servo vuelve al tipo por defecto (**360°**, 500–2500 µs) y a
+la posición *cerrado* (0°): si tienes un servo de menor recorrido, desconecta su señal,
+elige su tipo en la web y vuelve a conectarlo.
+
+## Puesta en marcha
+
+1. **Genera los secretos** (desde la carpeta del proyecto, con el Python de PlatformIO):
+
+   ```powershell
+   & "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" tools\generate_secrets.py
+   ```
+
+   Pide el nombre y la clave de la red que creará el ESP32 y la contraseña de
+   administrador (mínimo 12 caracteres). Crea `include/secrets.h` (ignorado por git) y
+   `certs/servo-esp32.crt`, válido para `192.168.4.1`.
+
+2. **Compila y graba:** `pio run -t upload` (no hace falta "Upload Filesystem Image").
+   Al abrir el monitor serie (`pio device monitor`) se imprime un resumen del estado.
+
+3. **Conéctate a la red** y abre `https://192.168.4.1/`. Si el móvil avisa de que la red
+   no tiene Internet, elige mantener la conexión.
+
+4. **Primera conexión:** el navegador avisará de que el certificado no es de confianza
+   (es autofirmado). Compara la **huella SHA-256** que muestra con la que imprimió el
+   script. Para quitar el aviso, importa `certs/servo-esp32.crt` como "entidad de
+   certificación raíz de confianza" en tu equipo.
+
+5. **Configura:** en *Ajustes* elige el tipo de servo y fija los ángulos de abierto y
+   cerrado; en *Horario*, las horas, los días y las fechas anuladas.
+
+## Conectar el ESP32 a otra red Wi-Fi (opcional)
+
+*Ajustes → Conectar a otra red Wi-Fi → Buscar redes* → elige una → clave → **Conectar**.
+
+- La red solo se guarda si la conexión funciona; si la clave es incorrecta, se descarta
+  tras 2 intentos y se vuelve a la anterior.
+- Solo WPA2/WPA3. Abiertas, WEP y WPA1 aparecen deshabilitadas.
+- **El punto de acceso propio se apaga** 60 s después de conectarse (una red menos que
+  atacar). La web muestra antes un aviso con la cuenta atrás y la nueva dirección.
+- Después se entra desde esa red en **`https://servo-esp32.local/`** (mDNS; funciona en
+  iPhone, Mac y Windows 10/11 aunque el router cambie la IP) o en la IP que mostraba la
+  web. El certificado incluye `servo-esp32.local`, así que el nombre coincide.
+- **El punto de acceso vuelve a encenderse solo** si esa red falla durante 30 s o si la
+  olvidas: nunca te quedas sin forma de entrar.
+- Para dejar el AP siempre encendido: `kApOffWhenStationConnected = false` en `src/main.cpp`.
+- Mientras ambos están activos, el AP usa el canal de la otra red: el móvil puede
+  desconectarse un instante del AP.
+
+## Medidas de seguridad
+
+| Capa      | Medida                                                         | Qué evita |
+|-----------|----------------------------------------------------------------|-----------|
+| Transporte| Solo HTTPS (TLS 1.2), sin puerto 80. Certificado ECDSA P-256 único por dispositivo | Que alguien en la red lea la contraseña o la cookie |
+|           | Clave ECDSA → solo cifrados ECDHE (*forward secrecy*)          | Descifrar tráfico grabado si un día se filtra la clave |
+| Contraseña| En flash solo hay un hash PBKDF2-HMAC-SHA256 con sal aleatoria | Obtener la contraseña leyendo la flash |
+|           | Comparación en tiempo constante                                | Adivinarla midiendo tiempos de respuesta |
+|           | Bloqueo por IP: 5 fallos → 1 min, luego 2, 4… hasta 1 h; máx. 1 fallo/s global | Fuerza bruta |
+| Sesión    | Token aleatorio de 256 bits (RNG por hardware), nuevo en cada login | Adivinar o fijar la sesión |
+|           | Cookie `__Host-` con `HttpOnly; Secure; SameSite=Strict`       | Robo de cookie por JS, envío desde otras webs |
+|           | Ligada a la IP; caduca a los 15 min sin uso y a las 12 h       | Reutilizar una cookie robada |
+| Peticiones| Token CSRF + comprobación de `Origin`/`Sec-Fetch-Site`         | Que otra web mande órdenes con tu sesión |
+|           | Validación estricta de cada campo (ángulos, horas, fechas reales, días), límite de tamaño del cuerpo, máx. 25 órdenes/s | Datos maliciosos, inundación |
+|           | Cambiar la hora exige sesión; NTP tiene prioridad              | Adelantar el reloj para forzar una apertura |
+| Navegador | CSP sin scripts ni estilos inline, `X-Frame-Options`, `nosniff`, `no-store`… | XSS, *clickjacking*, caché de datos sensibles |
+| Red Wi-Fi | AP WPA2/WPA3 (opción solo-WPA3), cifrado AES-CCMP, sin TKIP    | Escuchar o descifrar el tráfico Wi-Fi |
+|           | PMF (802.11w) y SAE H2E                                        | Expulsar clientes con tramas falsas; ataques a WPA3 |
+|           | Máx. 2 dispositivos conectados                                 | Que otros ocupen la red |
+| Red cliente | Solo WPA2/WPA3; credenciales guardadas solo si funcionan     | Conectarse a redes inseguras |
+|           | SSID escapados en JSON y mostrados solo como texto (`textContent`) | XSS con una red de nombre malicioso |
+| Recursos  | Máx. 3 conexiones TLS (se cierra la más antigua) y *timeout* de handshake de 5 s | Agotar la RAM con conexiones |
+| Física    | Alarma con pull-up: cable cortado = cerrado                    | Apertura por sabotaje del cable |
+|           | Valores de fábrica: pin a GND 5 s (Wi-Fi) o 10 s (todo) seguidos; ignorado si está a GND al arrancar | Borrados por toques, rebotes o un cable mal puesto |
+|           | El restablecimiento no toca contraseña, AP ni certificado      | Tomar el control de la web con acceso físico |
+| Acciones peligrosas | Valores de fábrica desde la web exige repetir la contraseña (con el mismo bloqueo por intentos) | Borrarlo todo con una sesión abierta ajena |
+
+### Lo que este firmware NO cubre (y cómo hacerlo)
+
+- **Lectura física de la flash.** Quien tenga la placa en la mano puede leer las claves
+  Wi-Fi y la clave TLS (y la configuración). La solución es **Flash Encryption**,
+  **NVS Encryption** y **Secure Boot v2** del ESP32-S3. Son cambios **irreversibles** en
+  eFuses: estúdialos antes (documentación de ESP-IDF "Security").
+- **Exposición en la otra red.** Si conectas el ESP32 a tu red de casa, cualquier equipo
+  de esa red puede llegar a la página de login (protegida por contraseña y bloqueo).
+- **Clave Wi-Fi débil.** La seguridad de la red depende de la clave del AP: usa una larga.
+- **Hora tras un corte sin Internet:** hasta que alguien entre a la web, no hay horario.
+  Si es crítico, conecta el ESP32 a una red con Internet o añade un RTC (p. ej. DS3231).
+- **TLS 1.3** no viene habilitado en el framework precompilado de Arduino; TLS 1.2 con
+  ECDHE-ECDSA sigue considerándose seguro.
+
+## Ajustes de compilación (`src/main.cpp`)
+
+- `kServoPin`, `kServoSpeedDegPerSec`: pin y velocidad del servo (el tipo y los pulsos
+  se configuran en la web).
+- `kAlarmPin`: entrada de la alarma (GPIO4).
+- `kFactoryResetPin`, `kFactoryResetWifiHoldMs`, `kFactoryResetAllHoldMs`: pin y tiempos para
+  valores de fábrica (GPIO5; 5 s solo Wi-Fi, 10 s todo).
+- `kApChannel`, `kApMaxClients`, `kApWpa3Only`: punto de acceso.
+- `kApOffWhenStationConnected`, `kApOffDelayMs`, `kApRestoreDelayMs`: apagar el AP al estar
+  en otra red y cuándo reactivarlo.
+- `kHostname`: nombre mDNS (`servo-esp32.local`); si lo cambias, regenera los secretos con
+  el mismo `--hostname`.
+
+## Monitor serie
+
+Con `pio device monitor` (115200 baudios) se ve:
+
+- **Informe del Wi-Fi** a los 3 s del arranque y **cada vez que algo cambia** (red propia
+  encendida/apagada, dispositivos conectados, red cliente, IP, canal, servidor web).
+  Primero una línea `[wifi] CAMBIO: ...` con lo que cambió y después el bloque completo:
+  modo y canal de la radio; red propia (estado, seguridad, IP, MAC y cada dispositivo con
+  su MAC, IP y señal); red cliente (estado, IP, máscara, puerta de enlace, DNS, señal,
+  BSSID, MAC); y las direcciones para entrar a la web. **Las claves nunca se muestran.**
+- Al **abrir el monitor** se repite el informe completo y un resumen del resto (hora,
+  servo, horario, alarma, memoria): la consola USB del ESP32-S3 pierde lo que se imprime
+  mientras el monitor está cerrado.
+- Cada minuto, una línea `[estado]` de control, y mensajes con etiqueta (`[puerta]`,
+  `[horario]`, `[alarma]`, `[auth]`, `[reset]`…) de cada acción.
+
+## Gestión de fallos
+
+- **Punto de acceso:** si no arranca o se detiene, reintenta (1 s → 60 s); tras 10 min sin
+  poder levantarlo (y sin otra red), reinicia el ESP32. Si está apagado por estar en otra
+  red y esa red cae 30 s, se reactiva.
+- **Red cliente:** reintentos con espera creciente; nunca afecta al AP.
+- **Servidor HTTPS:** si no arranca (p. ej. por falta de RAM), reintenta 2 s → 60 s.
+- **Página web:** cada petición tiene un *timeout* de 5 s; si falla muestra "Sin conexión"
+  y reintenta; si la sesión caduca, vuelve al login.
+- **PWM:** si no se puede asignar el canal LEDC, reintenta cada 5 s.
+- **Alarma:** antirrebote de 100 ms (filtra rebotes de contactos y ruido).
+
+## Estructura
+
+```
+src/main.cpp              Ajustes de hardware y loop() no bloqueante
+src/ServoController.*     PWM LEDC 50 Hz/14 bits y rampa
+src/DoorController.*      Abrir/cerrar -> ángulos; recuerda el último estado
+src/Settings.*            Configuración (ángulos, horario, fechas) en NVS
+src/TimeKeeper.*          Hora: NTP o navegador; hora local con desfase fijo
+src/AlarmInput.*          Entrada de alarma con antirrebote
+src/FactoryReset.*        Valores de fábrica (pin o web)
+src/StatusLed.*           LED RGB de estado del Wi-Fi
+src/Scheduler.*           Horario, fechas anuladas y alarma
+src/WifiSupervisor.*      Punto de acceso Wi-Fi y su vigilancia
+src/StationManager.*      Escaneo y conexión a otra red (modo estación)
+src/WifiReport.*          Informe del Wi-Fi por el monitor serie (arranque y cambios)
+src/WebAuth.*             PBKDF2, sesión, CSRF, bloqueo por IP
+src/SecureWebServer.*     Rutas HTTPS y cabeceras de seguridad
+src/WebAssets.h           HTML/CSS/JS de la web
+tools/generate_secrets.py Genera include/secrets.h y el certificado
+```
