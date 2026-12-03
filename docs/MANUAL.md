@@ -534,19 +534,77 @@ Tu configuración se conserva al actualizar.
 
 ## 15. Anexo para el instalador: conexiones
 
-Todo el cableado va en el conector **J1** de la placa (ESP32-S3 HW-678). El mapa completo
-está en [PINOUT.md](PINOUT.md).
+Placa: **ESP32-S3 HW-678** (compatible con la ESP32-S3-DevKitC-1). El mapa completo de la
+placa está en [PINOUT.md](PINOUT.md).
 
-| Elemento | Pin | Notas |
-|----------|-----|-------|
-| Servo: señal | GPIO14 (J1 pin 20) | El **+** del servo a una fuente externa de 5–6 V (**nunca** al 3V3 de la placa). Masa común con la placa |
-| Entradas 1, 2 y 3 | GPIO4, GPIO6, GPIO7 | Contacto entre el pin y GND. **Máximo 3,3 V**: señales de 12 V con optoacoplador o relé |
-| Sensor de cierre | GPIO5 | Contacto entre el pin y GND |
-| Salida 1 (abrir) | GPIO17 | Entrada IN de un **módulo de relé** o driver/gate de un MOSFET |
-| Salida 2 (cerrar) | GPIO18 | Igual que la salida 1 |
-| Reloj DS3231 (opcional) | SDA GPIO8, SCL GPIO9 | Alimentarlo a **3,3 V**. Con pila CR2032 normal, quitar el circuito de carga del módulo |
-| Botón de valores de fábrica | GPIO13 | Pulsador normalmente abierto entre el pin y GND |
-| LED de estado | GPIO48 | Ya viene en la placa |
+### 15.1 Cómo encontrar cada pin
+
+Coloca la placa **con los conectores USB hacia abajo**, mirando los componentes:
+
+- El conector de la **izquierda** es **J1** y el de la **derecha** es **J3**.
+- Los pines se numeran **de arriba abajo, del 01 al 22**: el 01 es el más alejado de los USB.
+- Todo el cableado va en **J1**. De J3 solo se usan sus pines **GND** si hacen falta más masas.
+
+```
+              ┌──────────────────────────┐
+  J1 (izq.)   │                          │   J3 (der.)
+ 01  3V3  ●───┤  → VCC del DS3231 (3,3V) │───●  GND   01
+ 02  3V3  ●───┤                          │───●  TX    02   (no usar)
+ 03  RST  ●───┤                          │───●  RX    03   (no usar)
+ 04  IO4  ●───┤  ← Entrada 1 (alarma)    │───●  IO1   04
+ 05  IO5  ●───┤  ← Sensor de cierre      │───●  IO2   05
+ 06  IO6  ●───┤  ← Entrada 2             │───●  IO42  06
+ 07  IO7  ●───┤  ← Entrada 3             │───●  IO41  07
+ 08  IO15 ●───┤                          │───●  IO40  08
+ 09  IO16 ●───┤                          │───●  IO39  09
+ 10  IO17 ●───┤  → Salida 1 (ABRIR)      │───●  IO38  10
+ 11  IO18 ●───┤  → Salida 2 (CERRAR)     │───●  IO37  11   (no usar)
+ 12  IO8  ●───┤  ↔ DS3231 SDA            │───●  IO36  12   (no usar)
+ 13  IO3  ●───┤    (no usar)             │───●  IO35  13   (no usar)
+ 14  IO46 ●───┤    (no usar)             │───●  IO0   14   (no usar)
+ 15  IO9  ●───┤  ↔ DS3231 SCL            │───●  IO45  15   (no usar)
+ 16  IO10 ●───┤                          │───●  IO48  16   LED (integrado)
+ 17  IO11 ●───┤                          │───●  IO47  17
+ 18  IO12 ●───┤                          │───●  IO21  18
+ 19  IO13 ●───┤  ← Botón valores fábrica │───●  IO20  19   (no usar)
+ 20  IO14 ●───┤  → Servo (señal)         │───●  IO19  20   (no usar)
+ 21  5V   ●───┤                          │───●  GND   21
+ 22  GND  ●───┤  masa común              │───●  GND   22
+              │      [USB]    [USB]      │
+              └──────────────────────────┘
+```
+
+Los pines marcados **(no usar)** tienen funciones internas (arranque, memoria, USB): no
+conectes nada en ellos.
+
+### 15.2 Dónde va cada cable
+
+| Periférico | Cable del periférico | Pin de la placa |
+|------------|----------------------|-----------------|
+| **Servo** | Señal (naranja / amarillo) | **J1-20** (GPIO14) |
+| | + (rojo) | **Fuente externa de 5–6 V** (no la placa) |
+| | − (marrón / negro) | − de la fuente **y** **J1-22** (GND) |
+| **Salidas del par** (módulo de 2 relés o drivers MOSFET) | IN1 (abrir) | **J1-10** (GPIO17) |
+| | IN2 (cerrar) | **J1-11** (GPIO18) |
+| | GND | **J1-22** (GND) |
+| | VCC del módulo | Según el módulo: **J1-21** (5V) si es de 5 V y consume poco; si no, fuente externa (con GND común) |
+| **Entrada 1** (alarma) | Contacto: un extremo | **J1-04** (GPIO4) |
+| | Contacto: otro extremo | GND (**J1-22** o **J3-01/21/22**) |
+| **Entrada 2** | Contacto | **J1-06** (GPIO6) y GND |
+| **Entrada 3** | Contacto | **J1-07** (GPIO7) y GND |
+| **Sensor de cierre** (final de carrera, reed, contacto) | Contacto | **J1-05** (GPIO5) y GND |
+| **Botón de valores de fábrica** (pulsador normalmente abierto) | Contacto | **J1-19** (GPIO13) y GND |
+| **Reloj DS3231** (opcional) | VCC | **J1-01** (3V3) — **nunca a 5 V** |
+| | GND | **J1-22** (GND) |
+| | SDA | **J1-12** (GPIO8) |
+| | SCL | **J1-15** (GPIO9) |
+| **LED de estado** | — | Integrado en la placa (GPIO48, J3-16): no se conecta nada |
+
+**Masas (GND) disponibles:** J1-22, J3-01, J3-21 y J3-22. Como varios periféricos necesitan
+GND y J1 solo tiene uno, usa una **regleta o bornera de masa común** unida a J1-22.
+
+**Alimentación disponible:** 3,3 V en J1-01 y J1-02; 5 V en J1-21 (viene del USB o de la
+fuente de la placa, con poca corriente: no alimentes el servo ni motores desde aquí).
 
 **Recomendaciones:**
 
