@@ -6,6 +6,7 @@
 #include "RelayPair.h"
 #include "SettingsStore.h"
 #include "StationManager.h"
+#include "UserAccount.h"
 #include "Log.h"
 
 namespace {
@@ -20,6 +21,7 @@ constexpr const char *kAllNamespaces[] = {
     SettingsStore::kNvsNamespace,    // servo, horario, fechas, actuadores, entradas, zona horaria
     DoorController::kNvsNamespace,   // último estado del servo (abierto/cerrado)
     RelayPair::kNvsNamespace,        // último estado del par de relés
+    UserAccount::kNvsNamespace,      // contraseña de "Usuario" (queda desactivado)
 };
 
 void clearNamespace(const char *ns) {

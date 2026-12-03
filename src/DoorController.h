@@ -20,11 +20,7 @@ class DoorController : public Actuator {
  public:
   static constexpr char kNvsNamespace[] = "servo-door";  // lo borra FactoryReset (All)
 
-  struct Action {
-    DoorState state;
-    const char *source;  // "web", "horario", "entrada 1"... (texto fijo)
-    time_t when;         // UTC; 0 si la hora no estaba fijada
-  };
+  using Action = ActuatorAction;
 
   DoorController(ServoController &servo, SettingsStore &settings, const TimeKeeper &clock);
 

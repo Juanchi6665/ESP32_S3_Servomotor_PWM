@@ -29,8 +29,9 @@ const char *statusFor(FirmwareUpdater::Result result) {
 }
 }  // namespace
 
-SystemApi::SystemApi(FactoryReset &factoryReset, FirmwareUpdater &firmware, WebAuth &auth)
-    : factoryReset_(factoryReset), firmware_(firmware), auth_(auth) {}
+SystemApi::SystemApi(FactoryReset &factoryReset, FirmwareUpdater &firmware, WebAuth &auth,
+                     UserAccount &users)
+    : factoryReset_(factoryReset), firmware_(firmware), auth_(auth), users_(users) {}
 
 void SystemApi::registerRoutes(SecureWebServer &server) {
   server.addRoute({"/api/factory-reset", HTTP_POST, Access::Mutation, Activity::User,
@@ -38,6 +39,15 @@ void SystemApi::registerRoutes(SecureWebServer &server) {
   // Cuerpo binario de ~1 MB: no lo lee el router (maxBody 0), lo recibe el handler por trozos.
   server.addRoute({"/api/firmware", HTTP_POST, Access::Mutation, Activity::User, 0, this,
                    &http::bind<SystemApi, &SystemApi::postFirmware>});
+  // Dos contraseñas de hasta 128 caracteres codificadas (x3) + campos: cabe en 1 KB.
+  server.addRoute({"/api/user", HTTP_POST, Access::Mutation, Activity::User,
+                   SecureWebServer::kMaxBodyBytes, this, &http::bind<SystemApi, &SystemApi::postUser>});
+}
+
+void SystemApi::writeUser(JsonWriter &json) const {
+  json.beginObject("user");
+  json.boolean("enabled", users_.enabled());
+  json.end();
 }
 
 void SystemApi::writeStatus(JsonWriter &json) const {
@@ -57,6 +67,8 @@ void SystemApi::writeStatus(JsonWriter &json) const {
   json.string("built", built);
   json.string("partition", running != nullptr ? running->label : "");
   json.end();
+
+  writeUser(json);
 }
 
 bool SystemApi::confirmPassword(http::Request &request, char *password, size_t size,
@@ -105,6 +117,50 @@ esp_err_t SystemApi::postFactoryReset(http::Request &request) {
 
   factoryReset_.request(scope, "web");
   return http::sendText(req, "202 Accepted", "application/json", "{\"reset\":true}");
+}
+
+esp_err_t SystemApi::postUser(http::Request &request) {
+  httpd_req_t *req = request.raw;
+  char action[8];
+  if (!http::formField(request.body, "action", action, sizeof(action)) ||
+      (strcmp(action, "set") != 0 && strcmp(action, "disable") != 0)) {
+    return http::sendJsonError(req, "400 Bad Request", "action");
+  }
+  const bool set = action[0] == 's';
+
+  // Un solo búfer para las dos contraseñas (pila de la tarea HTTPS): primero se
+  // valida la nueva, después se confirma la de Admin y al final se vuelve a leer la nueva.
+  char password[http::kMaxPasswordBody];
+  if (set) {
+    const bool valid = http::formField(request.body, "password", password, sizeof(password)) &&
+                       access_rules::validUserPassword(password);
+    mbedtls_platform_zeroize(password, sizeof(password));
+    if (!valid) return http::sendJsonError(req, "400 Bad Request", "la contraseña debe tener de 8 a 128 caracteres");
+  }
+
+  if (!http::formField(request.body, "adminPassword", password, sizeof(password))) {
+    mbedtls_platform_zeroize(password, sizeof(password));
+    return http::sendJsonError(req, "400 Bad Request", "falta la contraseña de administrador");
+  }
+  esp_err_t response;
+  if (!confirmPassword(request, password, sizeof(password), response)) return response;
+
+  bool ok;
+  if (set) {
+    http::formField(request.body, "password", password, sizeof(password));  // ya validada arriba
+    ok = users_.setPassword(password);
+    mbedtls_platform_zeroize(password, sizeof(password));
+  } else {
+    ok = users_.disable();
+  }
+  auth_.logout(Role::User);  // la sesión abierta de Usuario (si hay) deja de valer
+  if (!ok) return http::sendJsonError(req, "500 Internal Server Error", "no se pudo guardar");
+
+  http::HttpJsonWriter json(req);
+  json.beginObject();
+  writeUser(json);
+  json.end();
+  return json.send();
 }
 
 esp_err_t SystemApi::postFirmware(http::Request &request) {

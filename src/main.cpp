@@ -47,10 +47,15 @@ constexpr uint8_t kInput3Pin = 7;
 // habilitado en la web, el servo y los relés solo cierran con el sensor activado.
 constexpr uint8_t kCloseSensorPin = 5;
 
-// Par de relés (entrada IN de un módulo de relé): J1 pines 10-11. Siempre
-// opuestos: abrir = relé 1 activado, cerrar = relé 2 activado.
+// Par de salidas por pulsos (IN de un módulo de relé o gate de un MOSFET, según
+// el tipo elegido en la web): J1 pines 10-11. Abrir = pulso en la 1, cerrar = en la 2.
 constexpr uint8_t kRelay1Pin = 17;
 constexpr uint8_t kRelay2Pin = 18;
+
+// Reloj DS3231 (I2C, dirección 0x68): J1 pines 12 (GPIO8, SDA) y 15 (GPIO9, SCL).
+// Alimentar el módulo a 3,3 V: sus pull-up de SDA/SCL van a su VCC.
+constexpr uint8_t kRtcSdaPin = 8;
+constexpr uint8_t kRtcSclPin = 9;
 
 // Valores de fábrica con este pin a GND (J1 pin 19): soltar entre 5 y 10 s =
 // solo Wi-Fi; mantener 10 s = todo.
@@ -62,15 +67,15 @@ constexpr uint32_t kFactoryResetAllHoldMs = 10000;
 // mayoría de lotes de la HW-678; en algunos, GPIO38.
 constexpr uint8_t kStatusLedPin = 48;
 
-// Comprobación de pines contra docs/PINOUT.md (GPIO 8 y 9 quedan reservados
-// para un futuro bus I2C, p. ej. un reloj DS3231).
-constexpr uint8_t kUsedPins[] = {kServoPin,  kInput1Pin, kInput2Pin,       kInput3Pin,   kCloseSensorPin,
-                                 kRelay1Pin, kRelay2Pin, kFactoryResetPin, kStatusLedPin};
+// Comprobación de pines contra docs/PINOUT.md.
+constexpr uint8_t kUsedPins[] = {kServoPin,  kInput1Pin, kInput2Pin, kInput3Pin,       kCloseSensorPin, kRelay1Pin,
+                                 kRelay2Pin, kRtcSdaPin, kRtcSclPin, kFactoryResetPin, kStatusLedPin};
 static_assert(board::allDistinct(kUsedPins), "Hay un GPIO asignado dos veces (ver docs/PINOUT.md)");
 static_assert(board::isGeneralPurpose(kServoPin) && board::isGeneralPurpose(kInput1Pin) &&
                   board::isGeneralPurpose(kInput2Pin) && board::isGeneralPurpose(kInput3Pin) &&
                   board::isGeneralPurpose(kCloseSensorPin) && board::isGeneralPurpose(kRelay1Pin) &&
-                  board::isGeneralPurpose(kRelay2Pin) && board::isGeneralPurpose(kFactoryResetPin),
+                  board::isGeneralPurpose(kRelay2Pin) && board::isGeneralPurpose(kRtcSdaPin) &&
+                  board::isGeneralPurpose(kRtcSclPin) && board::isGeneralPurpose(kFactoryResetPin),
               "GPIO no recomendado para esta placa: consulta docs/PINOUT.md");
 static_assert(board::isOnboardRgbLed(kStatusLedPin), "El LED de estado es el RGB integrado (48 o 38)");
 constexpr uint8_t kStatusLedBrightnessPct = 5; // brillo máximo = 100 (0 = apagado)
@@ -100,6 +105,8 @@ const App::Config kConfig{
     .relay1Pin = kRelay1Pin,
     .relay2Pin = kRelay2Pin,
     .closeSensorPin = kCloseSensorPin,
+    .rtcSdaPin = kRtcSdaPin,
+    .rtcSclPin = kRtcSclPin,
     .factoryResetPin = kFactoryResetPin,
     .factoryResetWifiHoldMs = kFactoryResetWifiHoldMs,
     .factoryResetAllHoldMs = kFactoryResetAllHoldMs,

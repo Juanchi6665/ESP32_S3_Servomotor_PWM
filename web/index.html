@@ -1,13 +1,16 @@
-<!-- Panel de control (requiere sesión). {{CSS}}, {{JS}} y {{BRAND}} los sustituye
+<!-- Panel de control (requiere sesión). {{CSS}}, {{JS}}, {{BRAND}} y {{FOOTER}} los sustituye
      tools/build_web.py; los comentarios HTML no se envían. -->
 <!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ServoGate</title><link rel="stylesheet" href="{{CSS}}">
 <script src="{{JS}}" defer></script></head><body><div class="wrap">
 <header class="top">{{BRAND}}
+<div class="top-side">
 <span class="pill"><span class="dot" id="dot"></span><span id="link">Conectando…</span></span>
+<span class="who"><span id="who">—</span><button type="button" class="btn btn-ghost btn-small" id="logout">Salir</button></span>
+</div>
 </header>
-<nav class="tabs" role="tablist">
+<nav class="tabs" id="tabs" role="tablist" hidden>
 <button type="button" role="tab" id="tabControl" aria-selected="true" aria-controls="paneControl">Control</button>
 <button type="button" role="tab" id="tabSchedule" aria-selected="false" aria-controls="paneSchedule">Horario</button>
 <button type="button" role="tab" id="tabIo" aria-selected="false" aria-controls="paneIo">E/S</button>
@@ -17,7 +20,8 @@
 
 <section id="paneControl" role="tabpanel">
 <div class="notice" id="pendingBanner" role="status" hidden></div>
-<div class="card">
+<p class="hint" id="noActuators" hidden>No hay ningún actuador habilitado: habilítalos en la pestaña <strong>E/S</strong>.</p>
+<div class="card" id="allCard">
 <h2>Todos los actuadores habilitados</h2>
 <div class="actions tight">
 <button type="button" class="btn btn-primary" id="btnOpenAll">ABRIR TODO</button>
@@ -25,33 +29,26 @@
 </div>
 </div>
 
+<div id="servoBox">
 <div class="card hero">
-<div class="io-head"><h2 id="servoName">Servo</h2><span class="tag off" id="servoOff" hidden>DESHABILITADO</span><span class="tag" id="servoPending" hidden>CIERRE PENDIENTE</span></div>
-<svg class="gauge" viewBox="0 0 220 220" aria-hidden="true">
-<circle class="g-track" id="gTrack" cx="110" cy="110" r="90" transform="rotate(-90 110 110)"/>
-<circle class="g-arc" id="gArc" cx="110" cy="110" r="90" transform="rotate(-90 110 110)" stroke-dasharray="0 566"/>
-<g id="gTicks"></g>
-<circle class="g-mark-closed" id="gClosed" cx="110" cy="20" r="7"/>
-<circle class="g-mark-open" id="gOpen" cx="110" cy="20" r="7"/>
-<line class="g-needle" id="gNeedle" x1="110" y1="110" x2="110" y2="40"/>
-<circle class="g-hub" cx="110" cy="110" r="9"/>
-</svg>
+<div class="io-head"><h2 id="servoName">Servo</h2><span class="tag" id="servoPending" hidden>CIERRE PENDIENTE</span></div>
 <span class="state" id="stateLabel">—</span>
 <span class="angle-now"><span id="angleNow">--</span>° · objetivo <span id="angleTarget">--</span>°</span>
-<div class="legend"><span><i class="lo"></i>Abierto <span id="legOpen">--</span>°</span>
-<span><i class="lc"></i>Cerrado <span id="legClosed">--</span>°</span></div>
+<div class="legend"><span>Abierto <span id="legOpen">--</span>°</span>
+<span>Cerrado <span id="legClosed">--</span>°</span></div>
 </div>
 
 <div class="actions">
 <button type="button" class="btn btn-primary" id="btnOpen">ABRIR</button>
 <button type="button" class="btn btn-outline" id="btnClose">CERRAR</button>
 </div>
+</div>
 
 <div id="relays"></div>
 
-<div class="card">
+<div class="card" id="ioCard">
 <h2>Sensor y entradas</h2>
-<ul class="io-list"><li><span id="sensorText">Sensor de cierre</span><span class="tag off" id="sensorTag">—</span></li></ul>
+<ul class="io-list" id="sensorList"><li><span id="sensorText">Sensor de cierre</span><span class="tag off" id="sensorTag">—</span></li></ul>
 <ul class="io-list io-inputs" id="inputsList"></ul>
 </div>
 
@@ -60,11 +57,12 @@
 <div><dt>Hora del equipo</dt><dd id="iClock">—</dd></div>
 <div><dt>Próxima acción</dt><dd id="iNext">—</dd></div>
 <div><dt>Hoy</dt><dd id="iToday">—</dd></div>
-<div><dt>Última acción del servo</dt><dd id="iLast">—</dd></div>
+<div id="lastBox"><dt>Última acción del servo</dt><dd id="iLast">—</dd></div>
+<div id="relayLastBox"><dt>Última acción de los relés</dt><dd id="iRelayLast">—</dd></div>
 </dl>
 </div>
 
-<div class="card">
+<div class="card" id="manualCard">
 <h2>Posición manual</h2>
 <div class="row"><label for="angle">Llevar el servo a</label><span class="big" id="angleValue">--°</span></div>
 <input id="angle" type="range" min="0" max="360" step="1" value="0">
@@ -111,13 +109,29 @@
 
 <div class="card">
 <h2>Actuadores</h2>
-<p class="hint"><strong>Deshabilitado:</strong> ignora el horario, las entradas y los botones (un relé queda suelto). <strong>Horario:</strong> lo abre y cierra el horario automático. <strong>Relés:</strong> trabajan en par y siempre opuestos: <strong>abrir</strong> = relé 1 activado y relé 2 suelto; <strong>cerrar</strong> = relé 1 suelto y relé 2 activado. El relé 2 sigue al 1 (no tiene órdenes propias). Marca «activo en BAJO» en cada relé cuyo módulo se active con nivel bajo.</p>
+<p class="hint"><strong>Deshabilitado:</strong> ignora el horario, las entradas y los botones (el par deja sus dos salidas apagadas) y no se muestra en Control. <strong>Horario:</strong> lo abre y cierra el horario automático. <strong>Relés:</strong> trabajan en par por <strong>pulsos</strong>: <strong>abrir</strong> = el relé 1 se enciende durante el tiempo de apertura; <strong>cerrar</strong> = el relé 2 se enciende durante el tiempo de cierre. En reposo los dos están apagados y nunca se encienden a la vez. El relé 2 no tiene órdenes propias. Marca «activo en BAJO» en cada relé cuyo módulo se active con nivel bajo (solo tipo relé).</p>
 <div id="ioActuators"></div>
 </div>
 
 <div class="card">
+<h2>Salidas del par (relés o MOSFET)</h2>
+<p class="hint">Una orden contraria durante un pulso lo corta y, tras 0,2 s con las dos salidas apagadas, empieza el otro. Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso.</p>
+<div class="field"><label for="poKind">Tipo de salida (las dos)</label>
+<select id="poKind"><option value="relay">Relé (encendido / apagado)</option><option value="pwm">PWM para MOSFET</option></select></div>
+<div class="two field"><div><label for="poOpen">Tiempo de apertura (s)</label><input type="number" id="poOpen" min="0.1" max="600" step="0.1" inputmode="decimal"></div>
+<div><label for="poClose">Tiempo de cierre (s)</label><input type="number" id="poClose" min="0.1" max="600" step="0.1" inputmode="decimal"></div></div>
+<label class="check field"><input type="checkbox" id="poSame"><span>Usar el mismo tiempo para abrir y cerrar</span></label>
+<div id="poPwm">
+<div class="two field"><div><label for="poHz">Frecuencia (Hz)</label><input type="number" id="poHz" min="100" max="40000" step="1" inputmode="numeric"></div>
+<div><label for="poDuty">Ciclo útil (%)</label><input type="number" id="poDuty" min="1" max="100" step="1" inputmode="numeric"></div></div>
+<div class="field"><label for="poRamp">Rampa de subida y de bajada (ms, 0 = sin rampa)</label><input type="number" id="poRamp" min="0" max="10000" step="10" inputmode="numeric"></div>
+<p class="hint">En PWM la salida está <strong>activa en ALTO</strong> (gate de un MOSFET de canal N con su driver); «activo en BAJO» no se aplica. La rampa va dentro del pulso: sube al empezar y baja al terminar, así que subida + bajada deben caber en el tiempo más corto. 20 kHz no se oye en el motor.</p>
+</div>
+</div>
+
+<div class="card">
 <h2>Entradas digitales</h2>
-<p class="hint">Cada entrada actúa solo cuando <strong>cambia</strong> de nivel. Para cada actuador elige qué hace al pasar a ALTO. <strong>Con vuelta:</strong> al volver a BAJO hace lo contrario. <strong>Solo ALTO:</strong> al volver a BAJO no hace nada. Con el cable cortado la entrada queda en ALTO: asocia a ALTO la acción segura.</p>
+<p class="hint"><strong>Deshabilitada:</strong> ignora sus cambios de nivel y no se muestra en Control. <strong>Nivel activo:</strong> qué nivel del pin significa «activa» (p. ej. alarma puesta): <strong>ALTO</strong> (BAJO = desactivada) o <strong>BAJO</strong> (contacto a GND = activada). Cada entrada actúa solo cuando <strong>cambia</strong>. Para cada actuador elige qué hace al <strong>activarse</strong>. <strong>Con vuelta:</strong> al desactivarse hace lo contrario. <strong>Solo al activarse:</strong> al desactivarse no hace nada. Con el cable cortado el pin queda en ALTO: activa si es «activa en ALTO», desactivada si es «activa en BAJO»; elige el nivel para que ese caso haga la acción segura.</p>
 <div id="ioInputs"></div>
 </div>
 
@@ -178,11 +192,26 @@
 <p class="msg" id="fwMsg" role="status"></p>
 </div>
 
+<div class="card">
+<h2>Usuario (solo Control)</h2>
+<p class="sta" id="uStatus">—</p>
+<p class="hint">Segundo acceso a la web: en la página de acceso se elige <strong>Usuario</strong> y solo ve la pantalla <strong>Control</strong> (abrir, cerrar, posición manual), nunca el horario, E/S ni Ajustes. Cualquier cambio aquí cierra su sesión si la tiene abierta.</p>
+<div class="two field"><div><label for="uPass">Nueva contraseña (8 a 128)</label><input type="password" id="uPass" autocomplete="new-password" minlength="8" maxlength="128"></div>
+<div><label for="uPass2">Repítela</label><input type="password" id="uPass2" autocomplete="new-password" minlength="8" maxlength="128"></div></div>
+<div class="field"><label for="uAdmin">Confirma con la contraseña de administrador</label>
+<input type="password" id="uAdmin" autocomplete="current-password" maxlength="128"></div>
+<div class="two">
+<button type="button" class="btn btn-primary btn-small" id="uSave">GUARDAR CONTRASEÑA</button>
+<button type="button" class="btn btn-outline btn-small" id="uDisable">DESACTIVAR</button>
+</div>
+<p class="msg" id="uMsg" role="status"></p>
+</div>
+
 <div class="card danger">
 <h2>Valores de fábrica</h2>
 <p class="hint"><strong>Solo Wi-Fi:</strong> olvida la red Wi-Fi guardada (vuelve la red «<span class="apSsid">Servo</span>») y cierra las sesiones. Conserva servo, ángulos y horario.<br>
 <strong>Todo:</strong> además borra el tipo de servo, los ángulos, el horario, las fechas anuladas y los nombres y asociaciones de E/S.<br>
-Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">Servo</span>». Con el GPIO<span id="rPin">13</span> a GND: soltar a los <span id="rWifiHold">5</span> s = solo Wi-Fi; mantener <span id="rAllHold">10</span> s = todo.</p>
+«Todo» también desactiva el usuario «Usuario». Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">Servo</span>». Con el GPIO<span id="rPin">13</span> a GND: soltar a los <span id="rWifiHold">5</span> s = solo Wi-Fi; mantener <span id="rAllHold">10</span> s = todo.</p>
 <label for="rPass">Confirma con la contraseña de administrador</label>
 <input type="password" id="rPass" autocomplete="current-password" maxlength="128">
 <div class="two">
@@ -192,8 +221,8 @@ Ninguno cambia la contraseña de administrador ni la red «<span class="apSsid">
 <p class="msg" id="rMsg" role="status"></p>
 </div>
 
-<button type="button" class="btn btn-ghost wide" id="logout">Cerrar sesión</button>
 </section>
+{{FOOTER}}
 </div>
 <div class="toast" id="error" role="alert" hidden></div>
 </body></html>

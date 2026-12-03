@@ -294,7 +294,7 @@ def build(root: Path) -> str:
     # Rutas HTTP: cada controlador las registra con addRoute({...}) (router de SecureWebServer).
     route_re = re.compile(
         r'addRoute\(\{\s*"(/[^"]*)",\s*HTTP_(\w+),\s*Access::(\w+),\s*Activity::(\w+),\s*([\w:]+),'
-        r'\s*this,\s*&http::bind<(\w+),\s*&\w+::(\w+)>\s*\}\)', re.S)
+        r'\s*this,\s*&http::bind<(\w+),\s*&\w+::(\w+)>\s*(?:,\s*Role::(\w+)\s*)?\}\)', re.S)
     sizes: dict[str, str] = {}  # constantes de tamaño de cuerpo -> valor
     for f in files:
         for raw in text[f]:
@@ -308,11 +308,13 @@ def build(root: Path) -> str:
         joined = "\n".join(text[f])
         defs = {name.split("::")[-1]: no for no, name in parse_definitions(text[f])[0]}
         for m in route_re.finditer(joined):
-            uri, method, access, activity, body, cls, fn = m.groups()
+            uri, method, access, activity, body, cls, fn, role = m.groups()
+            # Rol mínimo (Route::minRole, por defecto Admin); en rutas Public no se mira.
+            role = "—" if access == "Public" else (role or "Admin")
             body_value = body
             for _ in range(4):  # resuelve constantes encadenadas (kMaxIoBody = Clase::kMaxBodyBytes)
                 body_value = sizes.get(body_value.split("::")[-1], body_value)
-            routes.append((uri, method, access, activity, body_value, f"{cls}::{fn}",
+            routes.append((uri, method, access, role, activity, body_value, f"{cls}::{fn}",
                            f"{rel(f)}:{defs.get(fn, joined.count(chr(10), 0, m.start()) + 1)}"))
     if routes:
         max_routes = sizes.get("kMaxRoutes", "?")
@@ -320,12 +322,13 @@ def build(root: Path) -> str:
         w("")
         w(f"{len(routes)} rutas de {max_routes} (`kMaxRoutes`). Acceso: Public = nada; Page = sesión "
           "o redirige a /login; Session = sesión o 401; Mutation = sesión + origen + CSRF + cuerpo "
-          "(borrado al terminar). Background = no renueva la inactividad de la sesión.")
+          "(borrado al terminar). Rol = rol mínimo (`Route::minRole`, por defecto Admin; User = "
+          "también «Usuario»). Background = no renueva la inactividad de la sesión.")
         w("")
-        w("| Método | Ruta | Acceso | Actividad | Cuerpo máx. | Handler | Definido en |")
-        w("|---|---|---|---|---:|---|---|")
-        for uri, method, access, activity, body, handler, where in sorted(routes):
-            w(f"| {method} | `{uri}` | {access} | {activity} | {body} | `{handler}` | `{where}` |")
+        w("| Método | Ruta | Acceso | Rol | Actividad | Cuerpo máx. | Handler | Definido en |")
+        w("|---|---|---|---|---|---:|---|---|")
+        for uri, method, access, role, activity, body, handler, where in sorted(routes):
+            w(f"| {method} | `{uri}` | {access} | {role} | {activity} | {body} | `{handler}` | `{where}` |")
         w("")
         w("### Claves JSON de las respuestas (llamadas a `JsonWriter`)")
         w("")

@@ -3,15 +3,12 @@
 'use strict';
 (() => {
   const $ = (id) => document.getElementById(id);
-  const SVG_NS = 'http://www.w3.org/2000/svg';
   const POLL_MS = 1500;        // refresco del estado
   const TIMEOUT_MS = 5000;     // una petición más lenta se considera fallida
   const SEND_GAP_MS = 120;     // como mucho ~8 órdenes/s mientras se arrastra el slider
   const SCAN_LIMIT_MS = 20000;
   const TIME_SYNC_MS = 10 * 60 * 1000;
   const FIRMWARE_TIMEOUT_MS = 3 * 60 * 1000;  // subir y verificar ~1 MB por el AP
-  const GAUGE = { cx: 110, cy: 110, r: 90 };
-  const CIRC = 2 * Math.PI * GAUGE.r;
   // Lunes primero; el bit es el de getDay() (0 = domingo).
   const DAYS = [['L', 1], ['M', 2], ['X', 3], ['J', 4], ['V', 5], ['S', 6], ['D', 0]];
   const SERVO_TYPES = [45, 90, 180, 360];
@@ -20,11 +17,21 @@
   const typicalPulses = (range) => (range <= 90 ? [1000, 2000] : [500, 2500]);
   const SOURCES = { web: 'la web', horario: 'el horario', arranque: 'el arranque' };
   const ACTION_LABELS = [['none', 'Nada'], ['open', 'Abrir'], ['close', 'Cerrar']];
-  const MODE_LABELS = [['return', 'Con vuelta'], ['high', 'Solo ALTO']];
+  const MODE_LABELS = [['return', 'Con vuelta'], ['high', 'Solo al activarse']];
+  // Nivel activo de una entrada: qué nivel del pin significa "activa" (p. ej. alarma puesta).
+  const LEVEL_LABELS = [['high', 'Activa con el pin en ALTO (BAJO = desactivada)'],
+    ['low', 'Activa con el pin en BAJO (BAJO = activada)']];
   const STATE_LABELS = { open: 'ABIERTO', closed: 'CERRADO', manual: 'MANUAL' };
-  const CLOCK_SOURCES = { ntp: 'Internet (NTP)', browser: 'tu dispositivo', retained: 'memoria interna', none: 'sin fuente' };
+  const CLOCK_SOURCES = { ntp: 'Internet (NTP)', browser: 'tu dispositivo', rtc: 'el reloj DS3231',
+    retained: 'memoria interna', none: 'sin fuente' };
+  const RTC_TEXT = {
+    ok: 'Reloj DS3231 conectado: guarda la hora aunque se vaya la luz.',
+    stopped: 'El reloj DS3231 no tiene hora válida (¿pila agotada o módulo nuevo?): se pondrá en hora con la próxima sincronización.',
+    absent: 'Sin reloj DS3231: tras un corte de luz hará falta Internet o entrar en la web para recuperar la hora.',
+  };
 
   let csrf = '';
+  let role = null;             // 'admin' | 'user' (Usuario: solo la pantalla Control)
   let state = null;
   let cfg = null;              // configuración tal como está guardada en el ESP32
   let ioCfg = null;            // configuración de E/S guardada (pestaña E/S)
@@ -37,7 +44,7 @@
   let failures = 0;
   let selectedSsid = null;
   let lastTimeSync = 0;
-  let gaugeMax = 0;            // recorrido con el que se dibujó el indicador
+  let scaleMax = 0;            // recorrido con el que se dibujó la escala del slider
   let selectedRange = null;    // tipo de servo elegido en Ajustes (sin guardar aún)
   let uploading = false;       // subida de firmware en curso
 
@@ -94,43 +101,37 @@
   // ------------------------------------------------------- pestañas ---
   const tabs = [['tabControl', 'paneControl'], ['tabSchedule', 'paneSchedule'], ['tabIo', 'paneIo'],
     ['tabSettings', 'paneSettings']];
-  function selectTab(tabId) {
+  function selectTab(tabId, remember = true) {
     for (const [t, p] of tabs) {
       $(t).setAttribute('aria-selected', String(t === tabId));
       $(p).hidden = t !== tabId;
     }
+    if (!remember) return;
     try { localStorage.setItem('tab', tabId); } catch (e) { /* sin almacenamiento: no pasa nada */ }
   }
   for (const [t] of tabs) $(t).addEventListener('click', () => selectTab(t));
 
-  // ------------------------------------------------------ indicador ---
-  function polar(angle, radius) {
-    const rad = (angle - 90) * Math.PI / 180;  // 0° arriba, sentido horario
-    return [GAUGE.cx + radius * Math.cos(rad), GAUGE.cy + radius * Math.sin(rad)];
+  // Usuario solo ve Control (el servidor además le niega el resto de la API).
+  function applyRole(newRole) {
+    if (newRole === role) return;
+    role = newRole;
+    $('who').textContent = role === 'admin' ? 'Admin' : 'Usuario';
+    // Las pestañas empiezan ocultas (index.html) hasta saber quién ha entrado.
+    $('tabs').hidden = role !== 'admin';
+    if (role === 'admin') {
+      try { const saved = localStorage.getItem('tab'); if (saved && $(saved)) selectTab(saved); } catch (e) { /* nada */ }
+    } else {
+      $('apBanner').hidden = true;
+      selectTab('tabControl', false);  // no pisa la pestaña recordada de Admin
+      $('noActuators').textContent = 'No hay ningún actuador habilitado (lo configura el administrador).';
+    }
   }
 
-  // El indicador dibuja el ángulo REAL: un servo de 90° ocupa un cuarto de
-  // círculo y uno de 360° el círculo entero, igual que gira físicamente.
-  const dash = (angle) => (CIRC * Math.min(angle, 360) / 360).toFixed(1) + ' ' + CIRC.toFixed(1);
-
-  function buildGaugeScale(max) {
-    gaugeMax = max;
-    $('gTrack').setAttribute('stroke-dasharray', dash(max));
-    const group = $('gTicks');
-    group.replaceChildren();
+  // ------------------------------------------- escala del slider ---
+  // Etiquetas bajo el slider de posición manual según el recorrido del servo.
+  function buildScale(max) {
+    scaleMax = max;
     const step = SCALE_STEP[max] || 90;
-    const minor = max <= 90 ? 5 : 15;
-    for (let a = 0; a <= max && a < 360; a += minor) {
-      const major = a % step === 0;
-      const [x1, y1] = polar(a, GAUGE.r - (major ? 22 : 17));
-      const [x2, y2] = polar(a, GAUGE.r - 11);
-      const line = document.createElementNS(SVG_NS, 'line');
-      line.setAttribute('x1', x1); line.setAttribute('y1', y1);
-      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
-      line.setAttribute('class', 'g-tick' + (major ? ' major' : ''));
-      group.append(line);
-    }
-    // Etiquetas bajo el slider de posición manual.
     const scale = $('scale');
     scale.replaceChildren();
     for (let a = 0; a <= max; a += step) {
@@ -138,22 +139,6 @@
       label.textContent = a + '°';
       scale.append(label);
     }
-  }
-
-  function placeMark(id, angle) {
-    const [x, y] = polar(angle, GAUGE.r);
-    $(id).setAttribute('cx', x);
-    $(id).setAttribute('cy', y);
-  }
-
-  function renderGauge(door) {
-    if (door.max !== gaugeMax) buildGaugeScale(door.max);
-    $('gArc').setAttribute('stroke-dasharray', dash(door.current));
-    const [x, y] = polar(door.current, GAUGE.r - 30);
-    $('gNeedle').setAttribute('x2', x);
-    $('gNeedle').setAttribute('y2', y);
-    placeMark('gOpen', door.open);
-    placeMark('gClosed', door.closed);
   }
 
   // --------------------------------------------------------- textos ---
@@ -218,8 +203,9 @@
   function render(s) {
     state = s;
     csrf = s.csrf;
+    applyRole(s.role);
     const door = s.door;
-    renderGauge(door);
+    if (door.max !== scaleMax) buildScale(door.max);
 
     const labels = { open: 'ABIERTO', closed: 'CERRADO', manual: 'MANUAL' };
     const label = $('stateLabel');
@@ -231,12 +217,17 @@
     $('legClosed').textContent = door.closed;
     const servo = s.actuators[0];
     $('servoName').textContent = servo.name;
-    $('servoOff').hidden = servo.enabled;
-    $('btnOpen').disabled = !door.ready || !servo.enabled;
-    $('btnClose').disabled = !door.ready || !servo.enabled;
-    $('angle').disabled = !servo.enabled;
+    // Lo deshabilitado no se muestra en Control (se configura en la pestaña E/S).
+    $('servoBox').hidden = !servo.enabled;
+    $('manualCard').hidden = !servo.enabled;
+    $('lastBox').hidden = !servo.enabled;
+    const anyEnabled = s.actuators.some((a) => a.commandable && a.enabled);
+    $('allCard').hidden = !anyEnabled;
+    $('noActuators').hidden = anyEnabled;
+    $('btnOpen').disabled = !door.ready;
+    $('btnClose').disabled = !door.ready;
     $('servoPending').hidden = !servo.pending;
-    renderRelays(s.actuators);
+    renderRelays(s.actuators, s.pulse);
     renderInputs(s.inputs, s.sensor);
     renderPending(s.actuators, s.sensor);
     const scheduled = s.actuators.filter((a) => a.commandable && a.enabled && a.scheduled)
@@ -253,21 +244,25 @@
 
     const clock = s.clock;
     $('iClock').textContent = clock.valid ? clock.now.split(' ')[1] + ' · ' + friendlyDate(clock.now.split(' ')[0]) : 'Sin hora';
-    $('clockInfo').textContent = clock.valid
+    $('clockInfo').textContent = (clock.valid
       ? 'Hora: ' + clock.now + ' (' + tzLabel(clock.tz) + '), tomada de ' + CLOCK_SOURCES[clock.source] + '.'
-      : 'El ESP32 aún no tiene hora: conéctalo a una red con Internet o pulsa sincronizar. Sin hora no se aplica el horario.';
+      : 'El ESP32 aún no tiene hora: conéctalo a una red con Internet o pulsa sincronizar. Sin hora no se aplica el horario.') +
+      ' ' + (RTC_TEXT[clock.rtc] || '');
 
     if (!s.schedule.enabled) $('iNext').textContent = 'Horario desactivado';
     else if (!clock.valid) $('iNext').textContent = 'Esperando hora';
     else if (s.next.valid) $('iNext').textContent = (s.next.action === 'open' ? 'Abrir ' : 'Cerrar ') + friendlyAt(s.next.at, clock.now);
     else $('iNext').textContent = 'Ninguna (sin días marcados)';
 
-    $('rPin').textContent = s.reset.pin;
-    $('rWifiHold').textContent = s.reset.wifiHold;
-    $('rAllHold').textContent = s.reset.allHold;
+    if (s.reset) {  // solo Admin recibe sistema y Wi-Fi
+      $('rPin').textContent = s.reset.pin;
+      $('rWifiHold').textContent = s.reset.wifiHold;
+      $('rAllHold').textContent = s.reset.allHold;
+      renderFirmware(s.firmware);
+      renderUser(s.user);
+    }
     // Nombre real de la red propia (está en secrets.h y puede no ser «Servo»).
-    for (const el of document.querySelectorAll('.apSsid')) el.textContent = s.ap.ssid;
-    renderFirmware(s.firmware);
+    if (s.ap) for (const el of document.querySelectorAll('.apSsid')) el.textContent = s.ap.ssid;
 
     const today = $('iToday');
     today.replaceChildren();
@@ -282,16 +277,22 @@
       today.textContent = 'Día normal';
     }
 
-    const last = s.last;
+    // Última acción del servo y del par de relés: "Cerrado por el horario · hoy 19:30".
     const verbs = { open: 'Abierto', closed: 'Cerrado', manual: 'Posición manual' };
-    $('iLast').textContent = last.source
+    const lastText = (last) => (last && last.source
       ? verbs[last.state] + ' por ' + sourceLabel(last.source, s.inputs) + (last.at ? ' · ' + friendlyAt(last.at, clock.now) : '')
-      : '—';
+      : '—');
+    $('iLast').textContent = lastText(s.last);
+    const relays = s.actuators.find((a) => a.id === 'relay1');
+    $('relayLastBox').hidden = !relays || !relays.enabled;  // deshabilitado: no se muestra
+    $('iRelayLast').textContent = lastText(s.relayLast);
 
-    renderSta(s.sta);
-    renderAp(s.ap, s.sta);
+    if (s.sta) {
+      renderSta(s.sta);
+      renderAp(s.ap, s.sta);
+    }
     $('dot').className = 'dot ok';
-    $('link').textContent = 'En línea · ' + s.clients + ' disp.';
+    $('link').textContent = typeof s.clients === 'number' ? 'En línea · ' + s.clients + ' disp.' : 'En línea';
   }
 
   // "entrada 2" -> nombre que le dio el usuario.
@@ -304,14 +305,25 @@
   // ------------------------------------------- relés y entradas ---
   const relayUiPair = {};  // tarjeta del par de relés en Control
 
-  function relayTag(el, on) {
-    el.textContent = on ? 'ACTIVADO' : 'suelto';
+  // Salida del par ahora mismo: nivel en ‰ (0 = apagada). En PWM se muestra el %.
+  function relayTag(el, level, pwm) {
+    const on = level > 0;
+    el.textContent = on ? (pwm ? 'ENCENDIDA ' + Math.round(level / 10) + ' %' : 'ENCENDIDA') : 'apagada';
     el.className = 'tag' + (on ? '' : ' off');
   }
 
-  // Los relés trabajan en par (siempre opuestos): una sola tarjeta con los
-  // botones del par (orden al relé 1) y el estado de cada relé.
-  function renderRelays(actuators) {
+  const seconds = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+
+  // Pulso en curso: "Abriendo… 3,2 s", "Cerrar tras el tiempo muerto…" o nada.
+  function pulseText(pulse) {
+    if (!pulse || pulse.active === 'none') return '';
+    if (pulse.deadTime) return (pulse.active === 'open' ? 'Abrir' : 'Cerrar') + ' tras el tiempo muerto…';
+    return (pulse.active === 'open' ? 'Abriendo… ' : 'Cerrando… ') + seconds(pulse.remainingMs);
+  }
+
+  // Los relés trabajan en par por pulsos: una sola tarjeta con los botones del
+  // par (orden al relé 1), la salida de cada relé y el pulso en curso.
+  function renderRelays(actuators, pulse) {
     const r1 = actuators.find((a) => a.id === 'relay1');
     const r2 = actuators.find((a) => a.id === 'relay2');
     if (!r1 || !r2) return;
@@ -326,7 +338,9 @@
       ui.pending = document.createElement('span');
       ui.pending.className = 'tag';
       ui.pending.textContent = 'CIERRE PENDIENTE';
-      head.append(ui.title, ui.tag, ui.pending);
+      ui.pulse = document.createElement('span');
+      ui.pulse.className = 'tag';
+      head.append(ui.title, ui.tag, ui.pending, ui.pulse);
       const states = document.createElement('div');
       states.className = 'relay-states';
       ui.r1Name = document.createElement('span');
@@ -350,24 +364,37 @@
       ui.card.append(head, states, actions);
       $('relays').append(ui.card);
     }
-    ui.title.textContent = 'Relés';
-    ui.tag.textContent = r1.enabled ? STATE_LABELS[r1.state] : 'DESHABILITADOS';
-    ui.tag.className = 'tag' + (r1.enabled && r1.state === 'open' ? '' : ' off');
+    ui.card.hidden = !r1.enabled;  // deshabilitado: no se muestra en Control
+    if (!r1.enabled) return;
+    const pwm = pulse && pulse.kind === 'pwm';
+    ui.title.textContent = pwm ? 'Salidas PWM' : 'Relés';
+    // Estado del par = última orden aceptada (los relés solo se encienden durante el pulso).
+    ui.tag.textContent = STATE_LABELS[r1.state];
+    ui.tag.className = 'tag' + (r1.state === 'open' ? '' : ' off');
     ui.pending.hidden = !r1.pending;
-    ui.r1Name.textContent = r1.name + ':';
-    relayTag(ui.r1Tag, r1.state === 'open');
-    ui.r2Name.textContent = r2.name + ':';
-    relayTag(ui.r2Tag, r2.state === 'open');
-    ui.open.disabled = !r1.enabled;
-    ui.close.disabled = !r1.enabled;
+    const text = pulseText(pulse);
+    ui.pulse.hidden = !text;
+    ui.pulse.textContent = text;
+    ui.r1Name.textContent = r1.name + ' (abrir):';
+    relayTag(ui.r1Tag, pulse ? pulse.out1 : 0, pwm);
+    ui.r2Name.textContent = r2.name + ' (cerrar):';
+    relayTag(ui.r2Tag, pulse ? pulse.out2 : 0, pwm);
+    if (pwm && !pulse.pwmReady) {
+      ui.pulse.hidden = false;
+      ui.pulse.textContent = 'ERROR PWM';
+    }
   }
 
-  function renderInputs(inputs, sensor) {
-    $('sensorText').textContent = 'Sensor de cierre · GPIO' + sensor.pin +
-      (sensor.enabled ? '' : ' · deshabilitado (no bloquea)');
+  // Sensor y entradas HABILITADOS (lo deshabilitado no se muestra en Control).
+  function renderInputs(allInputs, sensor) {
+    $('sensorList').hidden = !sensor.enabled;
+    $('sensorText').textContent = 'Sensor de cierre · GPIO' + sensor.pin;
     $('sensorTag').textContent = sensor.active ? 'ACTIVADO' : 'no activado';
     $('sensorTag').className = 'tag' + (sensor.active ? '' : ' off');
 
+    const inputs = allInputs.filter((input) => input.enabled);
+    $('ioCard').hidden = !sensor.enabled && inputs.length === 0;
+    $('inputsList').hidden = inputs.length === 0;
     const list = $('inputsList');
     if (list.children.length !== inputs.length) {
       list.replaceChildren();
@@ -381,9 +408,11 @@
     }
     inputs.forEach((input, i) => {
       const [text, tag] = list.children[i].children;
-      text.textContent = input.name + ' · GPIO' + input.pin + (input.holidaysOnly ? ' · solo fechas anuladas' : '');
-      tag.textContent = input.high ? 'ALTO' : 'BAJO';
-      tag.className = 'tag' + (input.high ? '' : ' off');
+      // Estado lógico (según su nivel activo) y, en el texto, el nivel real del pin.
+      text.textContent = input.name + ' · GPIO' + input.pin + ' en ' + (input.high ? 'ALTO' : 'BAJO') +
+        (input.holidaysOnly ? ' · solo fechas anuladas' : '');
+      tag.textContent = input.active ? 'ACTIVA' : 'inactiva';
+      tag.className = 'tag' + (input.active ? '' : ' off');
     });
   }
 
@@ -480,7 +509,7 @@
         checks.append(activeLow.label);
       }
       block.append(name.wrap, checks);
-      if (!a.commandable) block.append(hint('Sigue al relé 1: siempre en el estado contrario.'));
+      if (!a.commandable) block.append(hint('Salida de cerrar del par: recibe el pulso de cierre (no tiene órdenes propias).'));
       acts.append(block);
       ioUi.actuators.push({ name: name.input, enabled: enabled ? enabled.input : null,
         scheduled: scheduled ? scheduled.input : null, activeLow: activeLow ? activeLow.input : null });
@@ -494,8 +523,21 @@
       const block = document.createElement('div');
       block.className = 'io-block';
       const name = nameField('ioI' + i, 'Entrada ' + (i + 1) + ' (GPIO' + input.pin + '): nombre', input.name, io.nameMax);
+      const enabled = checkbox('Habilitada', input.enabled);
       const holidays = checkbox('Solo en fechas anuladas', input.holidaysOnly);
-      block.append(name.wrap, holidays.label);
+      const checks = document.createElement('div');
+      checks.className = 'checks';
+      checks.append(enabled.label, holidays.label);
+      // Nivel activo: qué nivel del pin cuenta como "activa" (alarma puesta).
+      const levelWrap = document.createElement('div');
+      levelWrap.className = 'field';
+      const levelLabel = document.createElement('label');
+      levelLabel.htmlFor = 'ioL' + i;
+      levelLabel.textContent = 'Nivel activo';
+      const level = select(LEVEL_LABELS, input.activeLow ? 'low' : 'high', 'Nivel activo');
+      level.id = 'ioL' + i;
+      levelWrap.append(levelLabel, level);
+      block.append(name.wrap, checks, levelWrap);
       const binds = [];
       input.bindings.forEach((b, a) => {
         const row = document.createElement('div');
@@ -503,7 +545,7 @@
         const label = document.createElement('span');
         label.textContent = targets[a];
         const action = select(ACTION_LABELS, b.action, 'Acción sobre ' + targets[a]);
-        const mode = select(MODE_LABELS, b.mode, 'Al volver a BAJO');
+        const mode = select(MODE_LABELS, b.mode, 'Al desactivarse');
         mode.disabled = b.action === 'none';
         action.addEventListener('change', () => { mode.disabled = action.value === 'none'; });
         row.append(label, action, mode);
@@ -511,8 +553,65 @@
         binds.push({ action, mode });
       });
       ins.append(block);
-      ioUi.inputs.push({ name: name.input, holidays: holidays.input, binds });
+      ioUi.inputs.push({ name: name.input, enabled: enabled.input, level, holidays: holidays.input, binds });
     });
+
+    // Salidas del par: los tiempos llegan en décimas de segundo.
+    const p = io.pair;
+    $('poKind').value = p.kind;
+    $('poOpen').value = (p.open / 10).toFixed(1);
+    $('poClose').value = (p.close / 10).toFixed(1);
+    $('poSame').checked = p.same;
+    $('poHz').value = String(p.hz);
+    $('poDuty').value = String(p.duty);
+    $('poRamp').value = String(p.ramp);
+    updatePairForm();
+  }
+
+  // Campos PWM solo en modo PWM; tiempo de cierre desactivado con "mismo tiempo".
+  function updatePairForm() {
+    $('poPwm').hidden = $('poKind').value !== 'pwm';
+    $('poClose').disabled = $('poSame').checked;
+    if ($('poSame').checked) $('poClose').value = $('poOpen').value;
+  }
+
+  // Segundos con un decimal (acepta coma) -> décimas, o null si no es válido.
+  function readTenths(input) {
+    const text = input.value.trim().replace(',', '.');
+    if (!/^\d{1,3}(\.\d)?$/.test(text)) return null;
+    const tenths = Math.round(Number(text) * 10);
+    return tenths >= 1 && tenths <= 6000 ? tenths : null;
+  }
+
+  // Entero en [min, max] o null.
+  function readInt(input, min, max) {
+    const text = input.value.trim();
+    if (!/^\d{1,5}$/.test(text)) return null;
+    const n = Number(text);
+    return n >= min && n <= max ? n : null;
+  }
+
+  // Parámetros del par para /api/io, o un texto de error.
+  function pairParams() {
+    const kind = $('poKind').value;
+    const open = readTenths($('poOpen'));
+    const same = $('poSame').checked;
+    const close = same ? open : readTenths($('poClose'));
+    if (open === null || close === null) return 'Los tiempos deben ir de 0,1 a 600 s (con un decimal como mucho)';
+    const pwm = kind === 'pwm';
+    // En modo relé los campos PWM no se usan: si no son válidos se envían los guardados.
+    const orSaved = (value, saved) => (value !== null || pwm ? value : saved);
+    const hz = orSaved(readInt($('poHz'), 100, 40000), ioCfg.pair.hz);
+    const duty = orSaved(readInt($('poDuty'), 1, 100), ioCfg.pair.duty);
+    const ramp = orSaved(readInt($('poRamp'), 0, 10000), ioCfg.pair.ramp);
+    if (hz === null) return 'Frecuencia PWM: de 100 a 40000 Hz';
+    if (duty === null) return 'Ciclo útil: de 1 a 100 %';
+    if (ramp === null) return 'Rampa: de 0 a 10000 ms';
+    if (pwm && 2 * ramp > 100 * Math.min(open, close)) {
+      return 'La rampa (subida + bajada = ' + seconds(2 * ramp) + ') no cabe en el pulso más corto';
+    }
+    return { pkind: kind, popen: String(open), pclose: String(close), psame: same ? '1' : '0',
+      phz: String(hz), pduty: String(duty), pramp: String(ramp) };
   }
 
   // Bytes en UTF-8 (el ESP32 admite 24 bytes por nombre; «ñ» o «é» ocupan 2).
@@ -534,8 +633,13 @@
       if (a.scheduled) params['a' + i + 'scheduled'] = flag(a.scheduled);
       if (a.activeLow) params['a' + i + 'activeLow'] = flag(a.activeLow); // relés
     });
+    const pair = pairParams();
+    if (typeof pair === 'string') return setMsg('ioMsg', pair, true);
+    Object.assign(params, pair);
     ioUi.inputs.forEach((input, i) => {
       params['i' + i + 'name'] = input.name.value;
+      params['i' + i + 'enabled'] = flag(input.enabled);
+      params['i' + i + 'activeLow'] = input.level.value === 'low' ? '1' : '0';
       params['i' + i + 'holidays'] = flag(input.holidays);
       input.binds.forEach((b, a) => {
         params['i' + i + 'b' + a] = b.action.value === 'none' ? 'none' : b.action.value + ',' + b.mode.value;
@@ -777,6 +881,42 @@
     }
   }
 
+  // ------------------------------------------------ usuario «Usuario» ---
+  function renderUser(user) {
+    if (!user) return;
+    $('uStatus').textContent = user.enabled
+      ? 'Activado: puede entrar eligiendo «Usuario» con su contraseña.'
+      : 'Desactivado: no puede entrar hasta que le pongas una contraseña.';
+    $('uDisable').disabled = !user.enabled;
+  }
+
+  // Cambiar la contraseña o desactivarlo pide la contraseña de Admin.
+  async function saveUser(action) {
+    const admin = $('uAdmin').value;
+    const params = { action, adminPassword: admin };
+    if (action === 'set') {
+      const password = $('uPass').value;
+      const chars = [...password].length;
+      if (chars < 8 || chars > 128) return setMsg('uMsg', 'La contraseña de Usuario debe tener de 8 a 128 caracteres', true);
+      if (password !== $('uPass2').value) return setMsg('uMsg', 'Las dos contraseñas no coinciden', true);
+      params.password = password;
+    }
+    if (!admin) return setMsg('uMsg', 'Escribe la contraseña de administrador', true);
+    if (action === 'disable' && !confirm('¿Desactivar el usuario «Usuario»? No podrá entrar hasta que le pongas una contraseña nueva.')) return;
+    setMsg('uMsg', 'Guardando…', false);
+    try {
+      const r = await post('/api/user', params);
+      renderUser(r.user);
+      $('uPass').value = '';
+      $('uPass2').value = '';
+      setMsg('uMsg', action === 'set' ? 'Contraseña de Usuario guardada' : 'Usuario desactivado', false);
+    } catch (err) {
+      setMsg('uMsg', 'No se pudo guardar: ' + err.message, true);
+    } finally {
+      $('uAdmin').value = '';
+    }
+  }
+
   // ---------------------------------------------- valores de fábrica ---
   // Acción destructiva: pide la contraseña otra vez y una confirmación.
   async function factoryReset(scope) {
@@ -942,8 +1082,8 @@
     try {
       render(await request('/api/state'));
       failures = 0;
-      if (!cfg) renderSettings(await request('/api/settings'));
-      if (!ioCfg) renderIo(await request('/api/io'));
+      if (role === 'admin' && !cfg) renderSettings(await request('/api/settings'));
+      if (role === 'admin' && !ioCfg) renderIo(await request('/api/io'));
       if (Date.now() - lastTimeSync > TIME_SYNC_MS) syncTime(false);
     } catch (err) {
       failures += 1;
@@ -955,7 +1095,7 @@
   }
 
   // --------------------------------------------------------- inicio ---
-  buildGaugeScale(360);
+  buildScale(360);
   buildDays('sOpenDays', 'Abrir el');
   buildDays('sCloseDays', 'Cerrar el');
   for (const b of document.querySelectorAll('[data-days]')) {
@@ -966,13 +1106,15 @@
   }
   buildTypes();
   renderHolidays();
-  try { const saved = localStorage.getItem('tab'); if (saved && $(saved)) selectTab(saved); } catch (e) { /* nada */ }
 
   $('btnOpen').addEventListener('click', () => sendDoor({ action: 'open', target: 'servo' }));
   $('btnClose').addEventListener('click', () => sendDoor({ action: 'close', target: 'servo' }));
   $('btnOpenAll').addEventListener('click', () => sendDoor({ action: 'open', target: 'all' }));
   $('btnCloseAll').addEventListener('click', () => sendDoor({ action: 'close', target: 'all' }));
   $('saveIo').addEventListener('click', saveIo);
+  $('poKind').addEventListener('change', updatePairForm);
+  $('poSame').addEventListener('change', updatePairForm);
+  $('poOpen').addEventListener('input', () => { if ($('poSame').checked) $('poClose').value = $('poOpen').value; });
   $('angle').addEventListener('pointerdown', () => { dragging = true; });
   $('angle').addEventListener('change', () => { dragging = false; });
   $('angle').addEventListener('input', () => {
@@ -989,6 +1131,8 @@
   $('aOpenUse').addEventListener('click', () => { if (state) $('aOpen').value = String(state.door.current); });
   $('aClosedUse').addEventListener('click', () => { if (state) $('aClosed').value = String(state.door.current); });
   $('syncTime').addEventListener('click', () => syncTime(true));
+  $('uSave').addEventListener('click', () => saveUser('set'));
+  $('uDisable').addEventListener('click', () => saveUser('disable'));
   $('rWifiBtn').addEventListener('click', () => factoryReset('wifi'));
   $('rAllBtn').addEventListener('click', () => factoryReset('all'));
   $('fwBtn').addEventListener('click', updateFirmware);

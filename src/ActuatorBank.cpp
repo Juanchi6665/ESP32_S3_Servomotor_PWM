@@ -37,11 +37,9 @@ bool ActuatorBank::isEnabled(ActuatorId id) const {
 }
 
 DoorState ActuatorBank::stateOf(ActuatorId id) const {
-  if (isCommandable(id)) return actuators_[static_cast<size_t>(id)]->state();
-  // Relé 2: activado ("abierto") cuando el par está cerrado; deshabilitado, suelto.
-  if (!isEnabled(id)) return DoorState::Closed;
-  return actuators_[static_cast<size_t>(ActuatorId::Relay1)]->state() == DoorState::Open ? DoorState::Closed
-                                                                                          : DoorState::Open;
+  // Relé 2: no tiene estado propio (es la salida de cerrar del par): el del par.
+  const ActuatorId owner = isCommandable(id) ? id : ActuatorId::Relay1;
+  return actuators_[static_cast<size_t>(owner)]->state();
 }
 
 bool ActuatorBank::closePending(ActuatorId id) const {

@@ -34,7 +34,8 @@ Wi-Fi cliente y valores de fábrica.
 - Pre-scripts en cada compilación: `tools/web_assets_hook.py` (genera
   `src/WebAssets.h` desde `web/` con gzip; **falla** si se rompe la CSP o se usa
   innerHTML) y `tools/codemap_hook.py`. **La web se edita en `web/`, nunca en
-  `WebAssets.h`.** A mano: `python tools/build_web.py [--check]`.
+  `WebAssets.h`.** A mano: `python tools/build_web.py [--check]`. Marcadores en los
+  HTML: `{{BRAND}}` (`brand.html`), `{{FOOTER}}` (`footer.html`), `{{CSS}}`/`{{JS}}`.
 - Pruebas en el PC: `~/.platformio/penv/Scripts/pio.exe test -e native` (Unity,
   `test/test_*/`). Compila solo el código puro listado en `build_src_filter` de
   `[env:native]`; gcc de MSYS2 (`C:/msys64/mingw64/bin`, lo añade `native_gcc_hook.py`).
@@ -60,9 +61,11 @@ Wi-Fi cliente y valores de fábrica.
 ```
 loop() → App::update [tarea Arduino]          tarea HTTPS (esp_https_server, 1 tarea)
   servo.update ─ rampa PWM LEDC               SecureWebServer handlers
-  closeSensor/inputs.update ─ GPIO5 / 4,6,7      ├─ WebAuth (sesión, CSRF, PBKDF2, bloqueos)
+  closeSensor/inputs.update ─ GPIO5 / 4,6,7      ├─ WebAuth (Admin/Usuario, CSRF, PBKDF2, bloqueos) + UserAccount (NVS)
+  clock.update ─ DS3231 por I2C (GPIO8/9)        │
   scheduler.update ─ horario                    ├─ ActuatorBank / DoorController / SettingsStore
-       └→ ActuatorBank → servo / relé 1 / relé 2 (respeta "habilitado")
+       └→ ActuatorBank → servo / par de relés (respeta "habilitado")
+  actuators.update / relays.update ─ cierres pendientes / pulsos
   station.update ─ escaneo/conexión STA         ├─ StationManager.request*() (solo encola)
   wifi.update(staConectada, staConfigurada)     ├─ TimeKeeper.submitBrowserTime
   web.update (arranque + reintentos)            ├─ FactoryReset.request()
@@ -70,7 +73,7 @@ loop() → App::update [tarea Arduino]          tarea HTTPS (esp_https_server, 1
   factoryReset.update ─ pin GPIO13 + borrado
   firmware.update ─ confirma OTA a prueba / reinicio pendiente
 Tarea de eventos Wi-Fi: callbacks de WifiSupervisor/StationManager (solo atómicos + log)
-Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
+Tarea de red: callback SNTP de TimeKeeper (solo atómicos; marca "escribir en el DS3231")
 ```
 
 - **Composición:** `main.cpp` solo tiene constantes de hardware y arma un `App::Config`
@@ -80,10 +83,18 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   no bloqueante. Entradas digitales: `DebouncedInput` (lo usan InputManager y FactoryReset).
 - **Actuadores:** interfaz `Actuator` (open/close/state/ready/applySettings) con dos
   implementaciones que reciben órdenes (`kCommandableCount = 2`, índice = ActuatorId):
-  `DoorController` (servo) y `RelayPair` (relé 1 + relé 2 SIEMPRE opuestos: abrir =
-  relé 1 activado, cerrar = relé 2 activado; al cambiar suelta primero y activa después;
-  estado en NVS "relays"/"pair"; deshabilitado = los dos sueltos). `ActuatorId::Relay2`
-  solo existe para nombre y nivel activo: no recibe órdenes (`NotCommandable`).
+  `DoorController` (servo) y `RelayPair` (par por PULSOS con `PulseSequencer`: abrir =
+  salida 1 (GPIO17) encendida `openTenths`, cerrar = salida 2 (GPIO18) encendida
+  `closePulseTenths()`, reposo = las dos apagadas; `update()` en cada `loop()` las apaga y
+  mueve la rampa. Tipo relé (con "activo en BAJO") o PWM (LEDC 10 bits, los dos pines
+  comparten temporizador; el servo usa otro: 50 Hz/14 bits). Cambiar de tipo o de
+  frecuencia corta el pulso y reconfigura los pines (`ledcWrite 0` + `gpio_set_level 0`
+  ANTES de `ledcDetach`: sin pulsos). Estado = última orden aceptada, en NVS "relays"/"pair",
+  se restaura sin dar pulso; deshabilitado = corta y las dos apagadas, el estado se
+  conserva. `millis()` se lee DENTRO del mutex: un `nowMs` de `loop()` puede ser anterior
+  al inicio de un pulso pedido por la web y la resta sin signo lo daría por terminado).
+  `ActuatorId::Relay2` solo existe para nombre y nivel activo: no recibe órdenes
+  (`NotCommandable`); `stateOf(Relay2)` devuelve el estado del par.
   TODA orden (horario, entradas, web) pasa por `ActuatorBank`, único sitio que aplica
   "deshabilitado = ignora" y el **enclavamiento de cierre**: con `closeSensorEnabled` y el
   `CloseSensor` (GPIO5, activado = BAJO) no activado, cerrar devuelve `Pending` y queda en
@@ -97,11 +108,23 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - **Web:** `SecureWebServer` = TLS + router + login/logout + estáticos. La API está en
   controladores (`PanelApi`, `SettingsApi`, `IoApi`, `WifiApi`, `SystemApi`) que registran sus
   rutas en el constructor de `App`.
-- **Código puro (sin Arduino/IDF, probado en el PC):** `FormParser`, `JsonWriter`,
+- **Usuarios web:** `Role` (`AccessRules.h`, puro): `Admin` (hash en `secrets.h`) y `User`
+  = «Usuario», solo Control (hash PBKDF2 + sal en NVS `"users"`, `UserAccount`; sin hash =
+  desactivado; lo pone/borra Admin con `POST /api/user`). `WebAuth` guarda UNA sesión por
+  rol (`sessions_[Role]`, cada una con su CSRF); `validateSession` devuelve el rol y
+  `SecureWebServer::handle` lo pone en `Request::role` y aplica `Route::minRole`.
+  `reauthenticate` es siempre la contraseña de Admin. `/api/state` a «Usuario»:
+  `"role":"user"` y sin bloques de Wi-Fi ni sistema; el JS (`applyRole`) oculta las
+  pestañas y no pide `/api/settings` ni `/api/io`.
+- **Código puro (sin Arduino/IDF, probado en el PC):** `AccessRules` (roles, rol mínimo,
+  contraseña de Usuario 8–128 caracteres UTF-8), `FormParser`, `JsonWriter`,
   `Settings` (struct + validación; el NVS está en `SettingsStore`), `SettingsMigration`,
   `LocalTime` (calendario propio, sin gmtime), `ScheduleRules` (qué toca en un minuto y
   próxima acción; `Scheduler` solo lo aplica), `InputRules` (orden de cada flanco,
-  "solo fechas anuladas"), `Actuator.h` y `DoorState.h`. Mantenerlos sin
+  "solo fechas anuladas"), `PulseSequencer` (pulsos del par: un solo pulso a la vez,
+  orden contraria = corte + 200 ms de tiempo muerto, rampa PWM dentro del pulso, niveles
+  en ‰), `RtcCodec` (UTC ↔ 7 registros BCD del DS3231, 2000–2099, rechaza registros
+  imposibles), `Actuator.h` y `DoorState.h`. Mantenerlos sin
   `Arduino.h`: si una regla nueva se puede expresar como función pura, va aquí con su test.
 - **OTA:** `FirmwareUpdater` escribe el `.sgota` en la partición libre
   (`OTA_WITH_SEQUENTIAL_WRITES`), SHA-256 al vuelo y firma ECDSA con la clave de
@@ -112,25 +135,37 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   bajo `std::mutex` (SettingsStore, DoorController, StationManager, Scheduler,
   ServoController: calibración + objetivo juntos, RelayPair, ActuatorBank: cierres
   pendientes). Orden de bloqueo: banco → puerta → servo; banco → relés → settings.
-  WebAuth no es thread-safe a propósito: solo lo usa la tarea HTTPS.
+  WebAuth y UserAccount no son thread-safe a propósito: solo los usa la tarea HTTPS
+  (`users.begin()` va en `App::begin`, antes de que arranque el servidor).
   StationManager: la web solo deja peticiones; la radio se toca solo en `update()`.
 - **Hora:** sistema en UTC; hora local = UTC + `tzOffsetMin` desglosada con
   `LocalTime::fromLocalEpoch` (no se usa `TZ`/`setenv`, no es seguro entre tareas).
-  Prioridad NTP > navegador (6 h).
+  Prioridad NTP > navegador (6 h) > DS3231 (`Source::Rtc`). El DS3231 (UTC) se lee al
+  arrancar (manda sobre la hora retenida de un reinicio por software), se busca cada 60 s
+  si falta y, mientras sea la única fuente, corrige la hora cada hora. NTP y el navegador
+  solo ponen `rtcWritePending_` (atómico): la escritura I2C la hace `TimeKeeper::update`
+  en `loop()` (Wire solo se usa en esa tarea). `loadFromRtc` no pisa una hora NTP/navegador
+  llegada mientras leía el bus. OSF (oscilador parado) o fecha < 2025 = `RtcState::Stopped`.
 - **Persistencia:** ver tabla NVS en CODEMAP. `Settings` se guarda como blob con
-  `kSettingsFormatVersion` (hoy 5: días de apertura y de cierre separados). Cambiar
+  `kSettingsFormatVersion` (hoy 8: v6 añadió `pairOutput` = tipo relé/PWM, tiempos de
+  pulso en décimas, "mismo tiempo", frecuencia/ciclo útil/rampa PWM; v7 añadió
+  `InputSettings::enabled` y v8 `InputSettings::activeLow`, ambos al FINAL de la struct). Cambiar
   el struct exige subir la versión (un `static_assert` en `SettingsMigration.cpp`, que
-  compila también en los tests, lo vigila contra la copia congelada `SettingsV5`) y
+  compila también en los tests, lo vigila contra la copia congelada `SettingsV8`) y
   `migrate()` convierte lo guardado (v2→v4: la alarma pasa a Entrada 1 → Servo → Cerrar
   con vuelta; v3→v4: se descarta la entrada de GPIO5, las de GPIO6/7 pasan a 2/3 y se
   descartan las asociaciones al relé 2; sensor deshabilitado; v2..v4→v5: openDays =
-  days y closeDays = days, o el día siguiente si el horario era nocturno). Sin migración (p. ej.
+  days y closeDays = days, o el día siguiente si el horario era nocturno; v5→v6: todo se
+  conserva y `pairOutput` toma los valores por defecto; v6→v7: todo se conserva y las
+  entradas quedan habilitadas; v7→v8: todo se conserva y `activeLow` = false (activa en
+  ALTO, como antes); `fromV5Layout` es común a v5/v6). Sin migración (p. ej.
   desde v1) vuelve a valores por defecto: avisar.
 - **Logs:** `src/Log.h` → `LOGE/LOGW/LOGI/LOGD("tag", "formato", ...)` (sin `\n`;
   nivel con `-DSERVO_LOG_LEVEL`, por defecto 3 = info). Los bloques de informe
   (WifiReport, resumen y latido de App) usan `Serial` directamente.
 - **Arranque:** `door.begin` coloca el servo en el último estado guardado
-  (abierto/cerrado) con la calibración guardada; AP siempre arranca; STA si hay red.
+  (abierto/cerrado) con la calibración guardada; el par de salidas arranca apagado y sin
+  pulso; AP siempre arranca; STA si hay red.
 - **Monitor serie:** `WifiReport` imprime un bloque con todo el Wi-Fi a los 3 s del
   arranque, al abrir el monitor (`App::serviceConsole` → `printSummary`) y en cada cambio
   (muestreo 0,5 s, espera 1 s de estabilidad; el RSSI no cuenta como cambio). Si
@@ -143,6 +178,11 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 
 - Solo HTTPS, sin puerto 80. Certificado ECDSA P-256; SAN = `servo-esp32`,
   `servo-esp32.local`, `192.168.4.1`. Validez total ≤ 825 días (Apple).
+- Roles: cada ruta tiene `Route::minRole`, por defecto `Role::Admin` (fallo cerrado).
+  Solo `/`, `/api/state`, `/api/door` y `/api/time` llevan `Role::User`; añadir otra a
+  «Usuario» es una decisión del usuario, no un detalle. El rol se comprueba en el router
+  (403 «sin permiso»), nunca solo ocultando cosas en el JS. Lo que «Usuario» no debe ver
+  tampoco se envía (`PanelApi::sendState` filtra por rol).
 - Router (`HttpRoute.h`): cada ruta declara `Access`. Toda ruta `/api` GET es
   `Session` y toda POST `/api` es `Mutation` (`SecureWebServer::handle` comprueba
   sesión + Origin/Sec-Fetch-Site + `X-CSRF-Token` + tipo + tamaño del cuerpo y lo
@@ -159,10 +199,12 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - CSP estricta: nada de `<script>`/`<style>`/`style=""`/`on*=` inline en `web/*.html`
   (lo comprueba `tools/build_web.py` y la compilación falla).
 - `Referrer-Policy: same-origin` (con `no-referrer` el login se rompe, ver Lecciones).
-- Contraseña admin solo como PBKDF2 en `secrets.h`; buffers con secretos se borran
+- Contraseña admin solo como PBKDF2 en `secrets.h` y la de Usuario solo como PBKDF2 + sal
+  aleatoria en NVS (nunca en claro, ni en logs); buffers con secretos se borran
   con `mbedtls_platform_zeroize`. El restablecimiento de fábrica no toca
   `secrets.h` (contraseña/AP/certificado).
-- Pines de entrada con pull-up y lógica "falla segura": alarma cortada = cerrado;
+- Pines de entrada con pull-up y lógica "falla segura": cable cortado = ALTO = activada con
+  el nivel por defecto (alarma cortada = cerrado; con `activeLow` el usuario lo invierte a sabiendas);
   reset ignorado si el pin está a GND al arrancar.
 - OTA: solo se arranca firmware cuya firma ECDSA verifica con `ota_key.h` (nunca
   añadir un modo "sin firma"); la subida exige además sesión + CSRF + contraseña
@@ -171,22 +213,24 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 ## Recetas
 
 - **Campo nuevo en Settings:** subir `kFormatVersion` → `Settings.h` (campo + valor
-  por defecto) → revisar `fromV2` en `SettingsMigration.cpp` (y, antes del cambio
-  SIGUIENTE, congelar la struct vigente como `SettingsV3` + su `case`) → validar
+  por defecto) → revisar `fromV2..fromV8` en `SettingsMigration.cpp` (añadir `case 8` con
+  `fromV8` y congelar la struct nueva como `SettingsV9` para el `static_assert`) → validar
   en `normalizeSettings` → `SettingsApi::sendSettings` (JSON) → `SettingsApi::postSettings`
   (campo obligatorio, parseo estricto) → JS: `renderSettings`, `settingsParams` y el
   formulario → README.
 - **Ruta nueva:** método `esp_err_t metodo(http::Request &)` en el controlador que
   corresponda (`*Api`) y `server.addRoute({uri, HTTP_x, Access::…, Activity::…,
-  maxBody, this, &http::bind<Clase, &Clase::metodo>})` en su `registerRoutes`
+  maxBody, this, &http::bind<Clase, &Clase::metodo>})` en su `registerRoutes` (solo
+  Admin; para «Usuario» añadir `, Role::User` al final y avisar: ver Invariantes)
   (`kMaxRoutes = 24`, en uso: ver CODEMAP). El handler lee campos de `request.body`
   con `http::formField` + `form::parse*` y responde con `HttpJsonWriter` /
   `sendJsonError` → JS con `post()` → comentario de rutas del controlador.
 - **Dato nuevo en /api/state:** en `PanelApi::sendState` o en el `writeStatus` del
   controlador dueño del dato (IoApi, WifiApi, SystemApi) → JS `render()`.
 - **Campo nuevo de E/S (actuador o entrada):** `Settings.h` (struct + versión +
-  migración) → `IoApi::sendIo` y `IoApi::postIo` (claves `a<N>…`/`i<N>…`; el cuerpo de
-  `/api/io` va cerca de 1 KB: medir antes de añadir texto) → JS `renderIo`/`saveIo`.
+  migración) → `IoApi::sendIo` y `IoApi::postIo` (claves `a<N>…`/`i<N>…`/`p…`; el cuerpo de
+  `/api/io` va por ~820 B en el peor caso de 1024: medir antes de añadir texto) → JS
+  `renderIo`/`saveIo` (el par: `pairParams`, campos estáticos `po*` en `index.html`).
 - **Módulo nuevo:** miembro en `App.h` (después de sus dependencias), construirlo en
   la lista de `App::App`, `begin()`/`update()` en `App::begin`/`App::update`; si
   necesita ajustes de hardware, campo en `App::Config` y valor en `main.cpp`.
@@ -198,9 +242,8 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   campo en `App::Config` si es nuevo) y añadirlo a `kUsedPins` → actualizar la tabla de
   `docs/PINOUT.md` y *Conexiones* del README. `src/BoardPins.h` + `static_assert` en
   `main.cpp` rechazan pines no recomendados o repetidos. Usados: 4/6/7 (entradas),
-  5 (sensor de cierre), 17/18 (par de relés), 14 (servo), 13 (reset), 48 (LED integrado;
-  alternativa 38).
-  Reservados: 8/9 (I2C para un futuro DS3231). Todo el cableado en J1.
+  5 (sensor de cierre), 17/18 (par de relés), 8/9 (I2C del DS3231), 14 (servo), 13 (reset),
+  48 (LED integrado; alternativa 38). Todo el cableado en J1.
 - **Actuador nuevo:** clase que herede de `Actuator` → subir `kActuatorCount` (cambia
   `Settings`: nueva versión + migración) → miembro en `App` y en el constructor de
   `ActuatorBank` → `idName` → NVS en `FactoryReset` si guarda estado → web.
@@ -247,6 +290,8 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
   anula la vuelta atrás → `extern "C" bool verifyRollbackLater() { return true; }` y confirmar en
   `FirmwareUpdater::update`. Consecuencia: en el primer minuto tras una OTA, cualquier reinicio
   (incluido valores de fábrica) vuelve a la versión anterior.
+- Un `namespace access` no compila con el core: choca con la función POSIX `access()` de
+  `unistd.h` → los nombres de espacio genéricos llevan sufijo (`access_rules`).
 
 ## Decisiones del usuario
 
@@ -254,26 +299,47 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 - Servo seleccionable 45/90/180/360° (por defecto 360°, 500–2500 µs; 45/90 → 1000–2000 µs).
 - Abrir/cerrar a ángulos configurables; horario con días; fechas anuladas = sin
   apertura automática (el cierre programado sí).
-- Servo y par de relés con nombre, habilitado y "lo controla el horario". Los relés
-  trabajan juntos y siempre opuestos (cerrar = relé 1 abierto/suelto + relé 2 activado);
-  el relé 2 es esclavo (solo nombre y "activo en BAJO"). 3 entradas (GPIO4/6/7) con
-  nombre y "solo fechas anuladas"; cada una se asocia al servo y/o a los relés con
-  Abrir/Cerrar y "con vuelta" o "solo ALTO". Solo actúan por flanco. La antigua alarma
-  = Entrada 1 → Servo → Cerrar con vuelta. Web: botones del servo, de los relés y
-  generales (todos los habilitados).
+- Servo y par de relés con nombre, habilitado y "lo controla el horario". El relé 2 es
+  esclavo (solo nombre y "activo en BAJO"). Desde 2026-12-03 el par trabaja por PULSOS:
+  relé 1 = abrir, relé 2 = cerrar, cada uno encendido un tiempo configurable (0,1–600 s en
+  décimas; tiempo de apertura, de cierre y opción "mismo tiempo"); en reposo los dos
+  apagados; nunca los dos a la vez (orden contraria = corte + 200 ms muertos). Repetir
+  abrir/cerrar en el mismo estado NO da otro pulso. Tipo de salida elegible en la web para
+  las dos juntas: relé o MOSFET PWM (frecuencia, ciclo útil y rampa de subida/bajada dentro
+  del pulso; activo = ALTO). Tras un corte de luz no se da ningún pulso.
+- Hora (2026-12-03): NTP > navegador (también móvil en el AP) > DS3231 (I2C GPIO8/9, en
+  UTC, se pone en hora en cada sincronización; opcional: sin él todo funciona igual).
+- 3 entradas (GPIO4/6/7) con nombre, "habilitada" (2026-12-03, v7) y "solo fechas
+  anuladas"; cada una se asocia al servo y/o a los relés con Abrir/Cerrar y "con vuelta"
+  o "solo al activarse". Nivel activo por entrada (2026-12-03, v8, `activeLow`): ALTO (por
+  defecto) o BAJO = activada; las reglas hablan de activarse/desactivarse
+  (`input_rules::isActiveLevel`). Solo actúan por flanco. La antigua alarma = Entrada 1
+  (GPIO4) → Servo → Cerrar con vuelta. Web: botones del servo, de los relés y generales (todos los habilitados).
+- Pantalla Control (2026-12-03): no muestra nada deshabilitado (servo: ni su tarjeta, ni
+  posición manual, ni "última acción"; par de relés: ni su tarjeta ni su "última acción";
+  sensor de cierre; entradas). Sin el círculo/indicador de grados del servo: estado y
+  grados solo en texto. "Última acción" = `ActuatorAction` (Actuator.h) de
+  `DoorController::lastAction` ("last") y `RelayPair::lastAction` ("relayLast", en IoApi).
 - Sensor de cierre en GPIO5 (no configurable, solo habilitar/deshabilitar; viene
   deshabilitado): activado = BAJO. Con él habilitado, el servo y los relés solo cierran
   con el sensor activado; si no, el cierre queda PENDIENTE con aviso y se ejecuta al
   activarse; abrir lo cancela. Deshabilitado = cierra sin condición.
 - Horario: días de apertura y días de cierre elegidos por separado (p. ej. cerrar todos
   los días y abrir solo L–V). Un cierre de madrugada se marca en el día en que ocurre.
-- Hora por NTP o desde el navegador; zona horaria del navegador.
+- Zona horaria del navegador (la fuente de la hora: ver la decisión "Hora" de arriba).
 - Valores de fábrica GPIO13: soltar a 5–10 s = solo Wi-Fi; 10 s = todo. Web: dos
-  botones (Wi-Fi / Todo) con contraseña.
+  botones (Wi-Fi / Todo) con contraseña. «Todo» desactiva también a «Usuario».
+- Dos usuarios web (2026-12-03): Admin (todo) y «Usuario», que solo ve y usa la pantalla
+  Control (abrir/cerrar cada actuador o todos, posición manual) y cuyo navegador puede dar
+  la hora como el de Admin. La contraseña de Usuario la pone/cambia/desactiva Admin en
+  Ajustes (con su propia contraseña); viene desactivado. Una sesión por usuario: pueden
+  estar los dos a la vez. Botón «Salir» en la cabecera (antes al final de Ajustes).
 - LED RGB (5 % brillo): AP encendido = turquesa (parpadeo lento sin clientes, fijo
   con clientes); AP apagado = verde (parpadeo lento sin la otra red, fijo conectado).
   La definición de placa del core no declara LED: el pin 48 es una suposición.
 - Monitor serie: toda la info del Wi-Fi al iniciar y en cada cambio.
+- Pie de autoría (2026-12-03) en el panel y el login: `web/footer.html` → `{{FOOTER}}`
+  (© Juan Martin Muschietti, todos los derechos reservados). No quitarlo ni cambiar el texto.
 - Estética negro/naranja, marca "ServoGate" en la web; el usuario añadió el log
   de arranque "Iniciando ServoMatic" en `setup()` (respetarlo).
 - Actualización por la web: contraseña + firma ECDSA + vuelta atrás automática
@@ -283,7 +349,8 @@ Tarea de red: callback SNTP de TimeKeeper (solo atómicos)
 
 - El JS no se ejecuta en ninguna prueba (solo se comprueban reglas de seguridad).
 - `FirmwareUpdater`, el router y los controladores HTTP no tienen pruebas en el PC
-  (dependen de ESP-IDF): se verifican compilando y en la placa.
+  (dependen de ESP-IDF): se verifican compilando y en la placa. Igual `RelayPair` (LEDC) y
+  `Ds3231`/`TimeKeeper` (I2C, SNTP): solo su lógica pura (`PulseSequencer`, `RtcCodec`) se prueba.
 - Sin protección anti-downgrade: un `.sgota` antiguo pero firmado se puede instalar.
 - La caché de CSS/JS (URL versionada, 1 año) no actúa en Chrome mientras el
   certificado no sea de confianza (Chrome no guarda en caché sitios con error de certificado).

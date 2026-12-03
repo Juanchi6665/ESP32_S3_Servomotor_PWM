@@ -6,33 +6,44 @@
 
 namespace settings_migration {
 
-// Red de seguridad: mientras el formato sea v5, Settings debe tener EXACTAMENTE
-// la disposición de SettingsV5 (lo que hay guardado en las placas). Si esto
+// Red de seguridad: mientras el formato sea v8, Settings debe tener EXACTAMENTE
+// la disposición de SettingsV8 (lo que hay guardado en las placas). Si esto
 // falla al compilar, cambiaste Settings: sube kSettingsFormatVersion y sigue los
 // pasos de SettingsMigration.h para no borrar la configuración del usuario.
 #define SERVO_SAME(T, Old, f) (offsetof(T, f) == offsetof(Old, f))
-static_assert(kSettingsFormatVersion != 5 ||
-                  (sizeof(Settings) == sizeof(SettingsV5) && SERVO_SAME(Settings, SettingsV5, servoRange) &&
-                   SERVO_SAME(Settings, SettingsV5, minPulseUs) &&
-                   SERVO_SAME(Settings, SettingsV5, maxPulseUs) &&
-                   SERVO_SAME(Settings, SettingsV5, openAngle) &&
-                   SERVO_SAME(Settings, SettingsV5, closedAngle) &&
-                   SERVO_SAME(Settings, SettingsV5, scheduleEnabled) &&
-                   SERVO_SAME(Settings, SettingsV5, openMinute) &&
-                   SERVO_SAME(Settings, SettingsV5, closeMinute) &&
-                   SERVO_SAME(Settings, SettingsV5, openDays) && SERVO_SAME(Settings, SettingsV5, closeDays) &&
-                   SERVO_SAME(Settings, SettingsV5, tzOffsetMin) &&
-                   SERVO_SAME(Settings, SettingsV5, holidayCount) &&
-                   SERVO_SAME(Settings, SettingsV5, holidays) &&
-                   SERVO_SAME(Settings, SettingsV5, actuators) && SERVO_SAME(Settings, SettingsV5, inputs) &&
-                   SERVO_SAME(Settings, SettingsV5, closeSensorEnabled) &&
+static_assert(kSettingsFormatVersion != 8 ||
+                  (sizeof(Settings) == sizeof(SettingsV8) && SERVO_SAME(Settings, SettingsV8, servoRange) &&
+                   SERVO_SAME(Settings, SettingsV8, minPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV8, maxPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV8, openAngle) &&
+                   SERVO_SAME(Settings, SettingsV8, closedAngle) &&
+                   SERVO_SAME(Settings, SettingsV8, scheduleEnabled) &&
+                   SERVO_SAME(Settings, SettingsV8, openMinute) &&
+                   SERVO_SAME(Settings, SettingsV8, closeMinute) &&
+                   SERVO_SAME(Settings, SettingsV8, openDays) && SERVO_SAME(Settings, SettingsV8, closeDays) &&
+                   SERVO_SAME(Settings, SettingsV8, tzOffsetMin) &&
+                   SERVO_SAME(Settings, SettingsV8, holidayCount) &&
+                   SERVO_SAME(Settings, SettingsV8, holidays) &&
+                   SERVO_SAME(Settings, SettingsV8, actuators) && SERVO_SAME(Settings, SettingsV8, inputs) &&
+                   SERVO_SAME(Settings, SettingsV8, closeSensorEnabled) &&
+                   SERVO_SAME(Settings, SettingsV8, pairOutput) &&
+                   sizeof(PairOutputSettings) == sizeof(PairOutputV6) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, pwmFrequencyHz) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, openTenths) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, closeTenths) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, pwmRampMs) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, kind) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, sameTime) &&
+                   SERVO_SAME(PairOutputSettings, PairOutputV6, pwmDutyPercent) && sizeof(OutputKind) == 1 &&
                    sizeof(ActuatorSettings) == sizeof(ActuatorV3) &&
                    SERVO_SAME(ActuatorSettings, ActuatorV3, enabled) &&
                    SERVO_SAME(ActuatorSettings, ActuatorV3, scheduled) &&
                    SERVO_SAME(ActuatorSettings, ActuatorV3, activeLow) &&
-                   sizeof(InputSettings) == sizeof(InputV4) &&
-                   SERVO_SAME(InputSettings, InputV4, holidaysOnly) &&
-                   SERVO_SAME(InputSettings, InputV4, bindings) && sizeof(InputBinding) == sizeof(BindingV3) &&
+                   sizeof(InputSettings) == sizeof(InputV8) &&
+                   SERVO_SAME(InputSettings, InputV8, holidaysOnly) &&
+                   SERVO_SAME(InputSettings, InputV8, bindings) &&
+                   SERVO_SAME(InputSettings, InputV8, enabled) &&
+                   SERVO_SAME(InputSettings, InputV8, activeLow) && sizeof(InputBinding) == sizeof(BindingV3) &&
                    sizeof(ActuatorCommand) == 1 && sizeof(InputMode) == 1),
               "Settings cambio: sube kSettingsFormatVersion y sigue SettingsMigration.h");
 #undef SERVO_SAME
@@ -108,9 +119,10 @@ Settings fromV3(const SettingsV3 &old) {
   s.closeSensorEnabled = false;  // nuevo: deshabilitado hasta que se cablee
   return s;
 }
-Settings fromV4(const SettingsV4 &old) {
-  Settings s;
-  copyCommon(old, s);
+
+// Actuadores, entradas y sensor de cierre: misma forma en v4..v7 (lo común).
+template <class Old>
+void copyIo(const Old &old, Settings &s) {
   for (size_t i = 0; i < kActuatorCount; ++i) {
     ActuatorSettings &a = s.actuators[i];
     memcpy(a.name, old.actuators[i].name, sizeof(a.name));
@@ -127,6 +139,60 @@ Settings fromV4(const SettingsV4 &old) {
     for (size_t a = 0; a < kCommandableCount; ++a) out.bindings[a] = toBinding(old.inputs[i].bindings[a]);
   }
   s.closeSensorEnabled = old.closeSensorEnabled;
+}
+
+Settings fromV4(const SettingsV4 &old) {
+  Settings s;
+  copyCommon(old, s);
+  copyIo(old, s);
+  return s;
+}
+
+// v5 y v6 comparten todo lo de v5 (días separados); v6 añade pairOutput.
+template <class Old>
+Settings fromV5Layout(const Old &old) {
+  Settings s;  // lo que no exista en `old` queda con su valor por defecto
+  s.servoRange = old.servoRange;
+  s.minPulseUs = old.minPulseUs;
+  s.maxPulseUs = old.maxPulseUs;
+  s.openAngle = old.openAngle;
+  s.closedAngle = old.closedAngle;
+  s.scheduleEnabled = old.scheduleEnabled;
+  s.openMinute = old.openMinute;
+  s.closeMinute = old.closeMinute;
+  s.openDays = old.openDays;
+  s.closeDays = old.closeDays;
+  s.tzOffsetMin = old.tzOffsetMin;
+  const size_t count = std::min<size_t>(old.holidayCount, Settings::kMaxHolidays);
+  std::copy(old.holidays, old.holidays + count, s.holidays);
+  s.holidayCount = static_cast<uint8_t>(count);
+  copyIo(old, s);  // entradas.enabled (nuevo en v7): habilitadas
+  return s;
+}
+
+Settings fromV5(const SettingsV5 &old) { return fromV5Layout(old); }  // pairOutput por defecto
+
+// v6 y v7: lo de v5 + pairOutput (v7 añade además entradas.enabled).
+template <class Old>
+Settings fromV6Layout(const Old &old) {
+  Settings s = fromV5Layout(old);
+  PairOutputSettings &p = s.pairOutput;
+  p.pwmFrequencyHz = old.pairOutput.pwmFrequencyHz;
+  p.openTenths = old.pairOutput.openTenths;
+  p.closeTenths = old.pairOutput.closeTenths;
+  p.pwmRampMs = old.pairOutput.pwmRampMs;
+  p.kind = static_cast<OutputKind>(old.pairOutput.kind);  // normalizeSettings valida el rango
+  p.sameTime = old.pairOutput.sameTime;
+  p.pwmDutyPercent = old.pairOutput.pwmDutyPercent;
+  return s;
+}
+
+Settings fromV6(const SettingsV6 &old) { return fromV6Layout(old); }  // entradas habilitadas
+
+Settings fromV7(const SettingsV7 &old) {
+  Settings s = fromV6Layout(old);
+  // activeLow (nuevo en v8) queda en false: activas en ALTO, como funcionaban antes.
+  for (size_t i = 0; i < kInputCount; ++i) s.inputs[i].enabled = old.inputs[i].enabled;
   return s;
 }
 }  // namespace
@@ -152,6 +218,27 @@ bool migrate(uint16_t version, const uint8_t *blob, size_t size, Settings &out) 
       SettingsV4 old;
       memcpy(&old, blob, sizeof(old));
       out = fromV4(old);
+      return true;
+    }
+    case 5: {
+      if (size != sizeof(SettingsV5)) return false;
+      SettingsV5 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV5(old);
+      return true;
+    }
+    case 6: {
+      if (size != sizeof(SettingsV6)) return false;
+      SettingsV6 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV6(old);
+      return true;
+    }
+    case 7: {
+      if (size != sizeof(SettingsV7)) return false;
+      SettingsV7 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV7(old);
       return true;
     }
     default:  // v1 y desconocidas: no se pueden convertir

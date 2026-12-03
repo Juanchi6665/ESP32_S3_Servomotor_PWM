@@ -1,8 +1,8 @@
 # ServoGate: control de apertura con servo (ESP32-S3)
 
 Firmware para la placa **ESP32-S3 HW-678** (clon de la DevKitC-1, módulo N16R8) que abre y
-cierra un servo **posicional de 45°, 90°, 180° o 360°** (GPIO14) y un **par de relés** que
-trabajan siempre opuestos (GPIO17 y GPIO18), desde una web HTTPS protegida con contraseña,
+cierra un servo **posicional de 45°, 90°, 180° o 360°** (GPIO14) y un **par de salidas por
+pulsos** (GPIO17 abre, GPIO18 cierra; relés o MOSFET con PWM), desde una web HTTPS protegida con contraseña,
 con horario automático, fechas anuladas, **3 entradas digitales** configurables (GPIO4, 6 y 7)
 y un **sensor de cierre** (GPIO5): con él habilitado, solo se cierra con el sensor activado.
 Cada actuador y cada entrada tiene un nombre editable.
@@ -13,23 +13,47 @@ hora de Internet o usarlo desde tu red de casa).
 
 ## La web
 
-- **Control:** botones **ABRIR TODO** / **CERRAR TODO** (todos los actuadores habilitados);
-  el servo con su indicador en vivo y sus botones; la tarjeta de los relés (el par) con el
-  estado de cada uno y sus botones; el sensor de cierre y las 3 entradas; un aviso si hay un
+**Dos usuarios.** En la página de acceso se elige quién entra:
+
+| Usuario | Contraseña | Qué ve y qué puede hacer |
+|---------|------------|--------------------------|
+| **Admin** | La de `secrets.h` (se pone al generar los secretos) | Todo: Control, Horario, E/S y Ajustes |
+| **Usuario** | La pone Admin en *Ajustes → Usuario (solo Control)* | Solo la pantalla **Control**: abrir, cerrar (cada actuador o todos) y posición manual. Su móvil también puede dar la hora al equipo |
+
+- Usuario viene **desactivado**: no puede entrar hasta que Admin le pone una contraseña
+  (8 a 128 caracteres). Admin puede cambiarla o desactivarlo cuando quiera (con su propia
+  contraseña); cualquier cambio cierra la sesión abierta de Usuario.
+- Admin y Usuario pueden estar conectados **a la vez** (una sesión cada uno). Entrar otra
+  vez con el mismo usuario cierra su sesión anterior.
+- La restricción la aplica el **ESP32**, no solo la web: a Usuario cualquier otra ruta de
+  la API le responde 403, y su estado no incluye datos de Wi-Fi ni de sistema.
+- **Salir** (arriba a la derecha) cierra la sesión.
+
+Pestañas (las de Admin):
+
+- **Control:** solo muestra lo **habilitado** (lo deshabilitado se configura en *E/S*).
+  Botones **ABRIR TODO** / **CERRAR TODO** (todos los actuadores habilitados); el servo
+  con su estado, sus grados (actual, objetivo, abierto y cerrado) y sus botones; la tarjeta
+  de los relés (el par) con su estado, cada salida encendida/apagada, el pulso en curso con
+  su tiempo restante y sus botones; el sensor de cierre y las entradas; un aviso si hay un
   **cierre pendiente**; hora del equipo, próxima acción programada, si hoy
-  es fecha anulada y la última acción del servo (quién la hizo). **Posición manual**
+  es fecha anulada y la última acción del servo y la de los relés (quién la hizo y cuándo). **Posición manual**
   (0–360°) para mover el servo a mano.
 - **Horario:** activar/desactivar, hora de apertura y de cierre, **días de apertura** y
   **días de cierre** por separado (botones «Todos» y «L–V»), y **fechas anuladas**. Indica
   sobre qué actuadores actúa.
 - **E/S:** **sensor de cierre** habilitado o no; nombre de cada actuador y de cada entrada;
   si el servo y el par de relés están **habilitados** y si los controla el **horario**; si
-  cada relé es **activo en BAJO**; y, para cada entrada, qué hace con el servo y con los
-  relés (*Nada / Abrir / Cerrar* y *con vuelta / solo ALTO*) y si actúa **solo en fechas
+  cada relé es **activo en BAJO**; las **salidas del par**: tipo (*relé* o *PWM para
+  MOSFET*), tiempo de apertura y de cierre (0,1–600 s, o el mismo para los dos) y, en PWM,
+  frecuencia, ciclo útil y rampa; y, para cada entrada, si está **habilitada**, su **nivel
+  activo** (activa con el pin en ALTO o en BAJO), qué hace con el servo y con los relés
+  (*Nada / Abrir / Cerrar* y *con vuelta / solo al activarse*) y si actúa **solo en fechas
   anuladas**.
 - **Ajustes:** **tipo de servo** (45°, 90°, 180° o 360°), ángulos de *abierto* y *cerrado*
   (con "Usar actual" para tomarlos de la posición manual), calibración avanzada de
-  pulsos, reloj, conexión a otra red Wi-Fi y cerrar sesión.
+  pulsos, reloj, conexión a otra red Wi-Fi, contraseña del usuario «Usuario»,
+  actualizar firmware y valores de fábrica.
 
 ### Tipo de servo y calibración
 
@@ -43,8 +67,7 @@ avanzada*, entre 500 y 2500 µs):
 
 Cada modelo varía: si el servo no llega a los extremos, amplía el rango poco a poco; si
 zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido, los
-ángulos de abierto/cerrado se recortan a ese recorrido. El indicador de la web dibuja el
-ángulo real (un servo de 90° ocupa un cuarto de círculo).
+ángulos de abierto/cerrado se recortan a ese recorrido.
 
 ## Reglas de funcionamiento
 
@@ -56,34 +79,51 @@ zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido
 | **Fecha anulada**, hora de apertura | **No abre** (solo con los botones o con una entrada) |
 | Fecha anulada, hora de cierre | Cierra igualmente |
 | Horario | Solo actúa sobre los actuadores **habilitados** con «lo controla el horario» |
-| Entrada pasa a **ALTO** | Cada actuador asociado hace su acción (Abrir o Cerrar) |
-| Entrada pasa a **BAJO** | *Con vuelta:* la acción contraria. *Solo ALTO:* nada |
+| Entrada se **activa** (pasa a su nivel activo: ALTO, o BAJO si es «activa en BAJO») | Cada actuador asociado hace su acción (Abrir o Cerrar) |
+| Entrada se **desactiva** | *Con vuelta:* la acción contraria. *Solo al activarse:* nada |
 | Entrada con «solo en fechas anuladas» en un día normal (o sin hora) | Nada |
-| Actuador **deshabilitado** | Ignora horario, entradas y botones. Relés deshabilitados: los dos sueltos |
+| Entrada **deshabilitada** | Nada (ignora sus cambios) y no se muestra en Control |
+| Actuador **deshabilitado** | Ignora horario, entradas y botones. Par deshabilitado: corta el pulso y deja las dos salidas apagadas |
 | **Cerrar** con el sensor de cierre habilitado y **no activado** | No se cierra: queda **pendiente** (aviso en la web y en el monitor) y se cierra solo en cuanto el sensor se activa |
 | Orden de **abrir** con un cierre pendiente | Abre y cancela el cierre pendiente |
 | **Cerrar** algo que ya está cerrado (o **abrir** algo ya abierto) | No hace nada y la web avisa «ya está cerrado» / «ya está abierto». Un cierre de algo ya cerrado nunca queda pendiente, aunque el sensor no esté activado |
 | Sensor de cierre **deshabilitado** | Se cierra sin condición |
-| Relés: **abrir** / **cerrar** | Abrir = relé 1 activado + relé 2 suelto. Cerrar = relé 1 suelto + relé 2 activado. Nunca los dos activados |
+| Relés: **abrir** / **cerrar** | Abrir = pulso en el relé 1 durante el tiempo de apertura. Cerrar = pulso en el relé 2 durante el tiempo de cierre. En reposo, los dos apagados; nunca los dos encendidos |
+| Orden contraria durante un pulso | Corta el pulso, deja 0,2 s las dos salidas apagadas y da el pulso nuevo |
 | ESP32 apagado a la hora programada | Esa acción se pierde (no se "recupera" al encender) |
-| Corte de luz | Al volver, el servo y los relés vuelven a su último estado (un cierre pendiente se pierde) |
+| Corte de luz | Al volver, el servo vuelve a su último estado; el par recuerda si estaba abierto o cerrado pero **no** da ningún pulso (un pulso o un cierre pendiente se pierden) |
 | Sin hora | No se aplica el horario; los botones y las entradas sin «solo en fechas anuladas» sí funcionan |
 
 Las entradas actúan **solo cuando cambian de nivel**, no de forma continua: así los
 botones de la web siguen funcionando aunque una entrada se quede en ALTO o en BAJO.
 
-**La antigua alarma** es la *Entrada 1*, asociada al servo con *Cerrar, con vuelta*:
-ALTO (alarma puesta) cierra y BAJO (alarma quitada) abre, solo en fechas anuladas
-(salvo que quites esa opción). Al actualizar desde una versión anterior se configura así
-automáticamente.
+**La antigua alarma** es la *Entrada 1* (GPIO4), asociada al servo con *Cerrar, con
+vuelta*: alarma puesta cierra y alarma quitada abre, solo en fechas anuladas (salvo que
+quites esa opción). Al actualizar desde una versión anterior se configura así
+automáticamente. Con **Nivel activo** eliges qué significa el pin:
+
+| Nivel activo | Pin en ALTO (o cable cortado) | Pin en BAJO (a GND) |
+|--------------|-------------------------------|---------------------|
+| *Activa en ALTO* (por defecto) | Alarma **activa** | Alarma desactivada |
+| *Activa en BAJO* | Alarma desactivada | Alarma **activa** |
+
+Ojo: con *activa en BAJO*, un cable cortado se lee como «alarma desactivada».
 
 ## La hora
 
-El ESP32 no tiene pila de reloj: sin alimentación pierde la hora. La obtiene de:
+El ESP32 no tiene pila de reloj: sin alimentación pierde la hora. La obtiene de (por orden
+de preferencia):
 
 1. **Internet (NTP)**, si lo conectas a una red con Internet (Ajustes → Wi-Fi). Es la más fiable.
-2. **Tu móvil o PC**, al entrar en la web (se envía sola cada 10 minutos o con el botón
-   *Sincronizar*). Se ignora si hubo hora de Internet en las últimas 6 h.
+2. **Tu móvil o PC**, al entrar en la web, sea desde la red de casa o conectado a la red
+   propia «Servo» (se envía sola cada 10 minutos o con el botón *Sincronizar*). Se ignora
+   si hubo hora de Internet en las últimas 6 h.
+3. **Un reloj DS3231** (opcional, GPIO8/9), en último lugar: tiene pila, así que tras un
+   corte de luz el ESP32 recupera la hora al arrancar sin esperar a nadie. Cada vez que
+   llega la hora de Internet o del navegador se pone en hora solo, y mientras sea la única
+   fuente corrige el reloj del ESP32 cada hora. Guarda la hora en **UTC** (no le afectan
+   la zona horaria ni el horario de verano). Si se le acaba la pila, la web avisa
+   («sin hora válida») y se vuelve a poner en hora en la próxima sincronización.
 
 La **zona horaria** se toma del dispositivo con el que entras a la web y se guarda.
 Hace falta iniciar sesión para que el navegador pueda cambiar la hora (si no, cualquiera
@@ -98,7 +138,8 @@ conectado a la red podría adelantarla para provocar una apertura).
 | Servo: − (marrón/negro) | GND de la fuente **y** GND del ESP32 (masa común) |
 | Entradas 1, 2 y 3 | GPIO4, GPIO6 y GPIO7 (J1 pines 4, 6 y 7, ver abajo) y GND |
 | Sensor de cierre | GPIO5 (J1 pin 5) y GND: activado = contacto cerrado a GND |
-| Relé 1 y relé 2 (entrada IN del módulo) | GPIO17 y GPIO18 (J1 pines 10–11, ver abajo); VCC y GND del módulo |
+| Salida 1 (abrir) y salida 2 (cerrar): IN del módulo de relé o driver/gate del MOSFET | GPIO17 y GPIO18 (J1 pines 10–11, ver abajo); GND común |
+| Reloj DS3231 (opcional): SDA, SCL | GPIO8 (J1 pin 12) y GPIO9 (J1 pin 15); VCC a **3,3 V** y GND |
 | Botón de valores de fábrica | GPIO13 (J1 pin 19) y GND (pulsador normalmente abierto) |
 | LED RGB de la placa (WS2812) | GPIO48 (ya integrado; en algunas placas es GPIO38) |
 
@@ -126,8 +167,10 @@ puede forzar contra su tope. Un servo grande puede pedir más de 1 A: usa una fu
 adecuada.
 
 **Entradas digitales (GPIO4, 6, 7) y sensor de cierre (GPIO5):** tienen la resistencia *pull-up* interna activada.
-- Sin nada conectado o con el cable cortado, la entrada está en **ALTO**: asocia a ALTO la
-  acción segura (p. ej. *Cerrar*, como la antigua alarma).
+- Sin nada conectado o con el cable cortado, la entrada está en **ALTO**. Con el nivel
+  activo por defecto (*activa en ALTO*) eso cuenta como **activada**: asóciale la acción
+  segura (p. ej. *Cerrar*, como la antigua alarma). Si eliges *activa en BAJO*, el cable
+  cortado cuenta como **desactivada**.
 - **Máximo 3,3 V.** Si la señal es de 12 V (p. ej. una central de alarma), usa un
   **optoacoplador** (p. ej. PC817) o un **relé** cuyo contacto lleve el pin a GND. Nunca
   conectes 12 V directamente al ESP32.
@@ -136,16 +179,35 @@ adecuada.
   activado, así que **no se cierra** (falla hacia lo seguro). Viene **deshabilitado**:
   habilítalo en *E/S* cuando esté cableado.
 
-**Relés (GPIO17 y GPIO18):** trabajan **en par y siempre opuestos**: *Abrir* = relé 1
-activado + relé 2 suelto; *Cerrar* = relé 1 suelto + relé 2 activado. Al cambiar, primero
-se suelta uno y después se activa el otro (nunca los dos activados). El relé 2 no tiene
-órdenes propias.
-- Usa un **módulo de relé** (con transistor y diodo), nunca la bobina directamente en el pin.
-- Muchos módulos se activan con nivel **BAJO**: márcalo en *E/S* («Módulo activo en BAJO»).
+**Par de salidas (GPIO17 y GPIO18):** trabajan **por pulsos**: *Abrir* = la salida 1 se
+enciende durante el **tiempo de apertura** y se apaga sola; *Cerrar* = la salida 2 se
+enciende durante el **tiempo de cierre**. En reposo las dos están apagadas y nunca se
+encienden a la vez: una orden contraria corta el pulso y espera 0,2 s antes del otro.
+Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso. El relé 2 no
+tiene órdenes propias. El tipo de salida se elige en *E/S* para las dos:
+- **Relé:** usa un **módulo de relé** (con transistor y diodo), nunca la bobina directamente
+  en el pin. Muchos módulos se activan con nivel **BAJO**: márcalo en *E/S* («Módulo activo
+  en BAJO»).
+- **PWM (MOSFET):** la salida es **activa en ALTO** (3,3 V). Usa un MOSFET de canal N de
+  nivel lógico o, mejor, un driver de gate; resistencia de ~100 Ω en serie con el gate y
+  10 kΩ del gate a GND (apagado mientras el ESP32 arranca), y diodo de libre circulación en
+  la carga si es un motor o una bobina. Frecuencia 100 Hz–40 kHz (por defecto 20 kHz, no
+  se oye), ciclo útil 1–100 % y una **rampa** opcional que sube al empezar y baja al
+  terminar el pulso (subida + bajada deben caber en el tiempo más corto).
 - Al encender, el pin queda unos milisegundos sin configurar antes de fijar el reposo:
   algunos módulos activos en BAJO dan un "clic" en ese momento.
-- Los relés vienen **deshabilitados** (los dos sueltos): habilítalos en *E/S* cuando estén
-  conectados. Al habilitarlos en estado *cerrado*, el relé 2 se activa.
+- El par viene **deshabilitado**: habilítalo en *E/S* cuando esté conectado. Habilitarlo
+  no da ningún pulso.
+
+**Reloj DS3231 (GPIO8 SDA, GPIO9 SCL):** opcional; sin él todo funciona igual (se busca
+cada minuto y el monitor serie dice si está).
+- Alimenta el módulo a **3,3 V**, no a 5 V: sus resistencias pull-up de SDA/SCL van a su
+  VCC y llevarían 5 V a los pines del ESP32.
+- El módulo típico (ZS-042) trae un circuito que **carga la pila**. Con una CR2032 normal
+  (no recargable) quita el diodo o la resistencia de carga (junto a los pines SCL/VCC), o usa
+  una pila recargable LIR2032.
+- Si en el monitor ves «sin hora valida», es un módulo nuevo o la pila se agotó: se arregla
+  solo con la siguiente sincronización (Internet o la web).
 
 ## Valores de fábrica
 
@@ -154,7 +216,7 @@ Dos niveles; ambos reinician el ESP32:
 | Nivel | Qué borra | Pin GPIO13 a GND | Web |
 |-------|-----------|-----------------|-----|
 | **Solo Wi-Fi** | La red Wi-Fi cliente guardada (vuelve la red «Servo»). El reinicio cierra las sesiones y levanta los bloqueos de login. Conserva servo, ángulos y horario | soltar entre **5 y 10 s** | botón **SOLO WI-FI** |
-| **Todo** | Además: tipo de servo, ángulos, horario, días, fechas anuladas, zona horaria, nombres y asociaciones de E/S y último estado del servo y de los relés | mantener **10 s** | botón **TODO** |
+| **Todo** | Además: tipo de servo, ángulos, horario, días, fechas anuladas, zona horaria, nombres y asociaciones de E/S, último estado del servo y de los relés y la contraseña de «Usuario» (queda desactivado) | mantener **10 s** | botón **TODO** |
 
 - **Pin:** soltar antes de 5 s cancela; el monitor serie muestra el tiempo y avisa al
   llegar a 5 s. Si el pin ya está a GND al encender, se ignora hasta que se suelte (evita
@@ -256,10 +318,11 @@ Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
 |-----------|----------------------------------------------------------------|-----------|
 | Transporte| Solo HTTPS (TLS 1.2), sin puerto 80. Certificado ECDSA P-256 único por dispositivo | Que alguien en la red lea la contraseña o la cookie |
 |           | Clave ECDSA → solo cifrados ECDHE (*forward secrecy*)          | Descifrar tráfico grabado si un día se filtra la clave |
-| Contraseña| En flash solo hay un hash PBKDF2-HMAC-SHA256 con sal aleatoria | Obtener la contraseña leyendo la flash |
+| Contraseña| En flash solo hay un hash PBKDF2-HMAC-SHA256 con sal aleatoria (Admin en el firmware, Usuario en NVS) | Obtener la contraseña leyendo la flash |
 |           | Comparación en tiempo constante                                | Adivinarla midiendo tiempos de respuesta |
 |           | Bloqueo por IP: 5 fallos → 1 min, luego 2, 4… hasta 1 h; máx. 1 fallo/s global | Fuerza bruta |
-| Sesión    | Token aleatorio de 256 bits (RNG por hardware), nuevo en cada login | Adivinar o fijar la sesión |
+| Permisos  | Cada ruta declara su rol mínimo (por defecto Admin); Usuario solo llega a Control, el estado, abrir/cerrar y la hora | Que «Usuario» cambie la configuración aunque llame a la API a mano |
+| Sesión    | Token aleatorio de 256 bits (RNG por hardware), nuevo en cada login; una sesión por usuario, cada una con su token CSRF | Adivinar o fijar la sesión |
 |           | Cookie `__Host-` con `HttpOnly; Secure; SameSite=Strict`       | Robo de cookie por JS, envío desde otras webs |
 |           | Ligada a la IP; caduca a los 15 min sin uso y a las 12 h. El refresco automático de la web no cuenta como uso | Reutilizar una cookie robada o una pestaña olvidada abierta |
 | Peticiones| Token CSRF + comprobación de `Origin`/`Sec-Fetch-Site`         | Que otra web mande órdenes con tu sesión |
@@ -272,7 +335,7 @@ Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
 | Red cliente | Solo WPA2/WPA3; credenciales guardadas solo si funcionan     | Conectarse a redes inseguras |
 |           | SSID escapados en JSON y mostrados solo como texto (`textContent`) | XSS con una red de nombre malicioso |
 | Recursos  | Máx. 3 conexiones TLS (se cierra la más antigua) y *timeout* de handshake de 5 s | Agotar la RAM con conexiones |
-| Física    | Entradas con pull-up: cable cortado = ALTO (asociar a ALTO la acción segura) | Apertura por sabotaje del cable |
+| Física    | Entradas con pull-up: cable cortado = ALTO (con «activa en ALTO» = activada: asociarle la acción segura) | Apertura por sabotaje del cable |
 |           | Valores de fábrica: pin a GND 5 s (Wi-Fi) o 10 s (todo) seguidos; ignorado si está a GND al arrancar | Borrados por toques, rebotes o un cable mal puesto |
 |           | El restablecimiento no toca contraseña, AP ni certificado      | Tomar el control de la web con acceso físico |
 | Acciones peligrosas | Valores de fábrica y actualizar firmware exigen repetir la contraseña (con el mismo bloqueo por intentos) | Borrarlo todo o cambiar el firmware con una sesión abierta ajena |
@@ -298,7 +361,8 @@ Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
   se configuran en la web).
 - `kInput1Pin`…`kInput3Pin`: entradas digitales (GPIO4, 6, 7).
 - `kCloseSensorPin`: sensor de cierre (GPIO5).
-- `kRelay1Pin`, `kRelay2Pin`: salidas de los relés (GPIO17, 18).
+- `kRelay1Pin`, `kRelay2Pin`: salidas del par, abrir y cerrar (GPIO17, 18).
+- `kRtcSdaPin`, `kRtcSclPin`: bus I2C del reloj DS3231 (GPIO8, 9).
 - `kFactoryResetPin`, `kFactoryResetWifiHoldMs`, `kFactoryResetAllHoldMs`: pin y tiempos para
   valores de fábrica (GPIO13; 5 s solo Wi-Fi, 10 s todo).
 - `kApChannel`, `kApMaxClients`, `kApWpa3Only`: punto de acceso.
@@ -355,7 +419,7 @@ src/DoorController.*      Abrir/cerrar -> ángulos; recuerda el último estado
 src/Settings.*            Configuración (struct + validación, código puro)
 src/SettingsStore.*       Guardado de la configuración en NVS (thread-safe)
 src/SettingsMigration.*   Conversión de configuraciones guardadas con un formato anterior
-src/TimeKeeper.*          Hora: NTP o navegador; hora local con desfase fijo
+src/TimeKeeper.*          Hora: NTP > navegador > DS3231; hora local con desfase fijo
 src/LocalTime.*           Calendario: fecha/hora desde segundos (código puro)
 src/DebouncedInput.*      Entrada digital con pull-up y antirrebote (entradas y reset)
 src/InputManager.*        Las 3 entradas: en cada cambio, órdenes a los actuadores asociados
@@ -363,7 +427,10 @@ src/CloseSensor.*         Sensor de cierre (GPIO5, activado = BAJO)
 src/CloseInterlock.*      Cierres pendientes hasta que el sensor se activa (puro)
 src/InputRules.*          Qué orden corresponde a cada cambio de entrada (puro)
 src/Actuator.h            Interfaz común de los actuadores (servo y relés)
-src/RelayPair.*           Par de relés siempre opuestos (activo en ALTO o BAJO, recuerda su estado)
+src/RelayPair.*           Par de salidas por pulsos: relé (activo en ALTO o BAJO) o PWM; recuerda su estado
+src/PulseSequencer.*      Lógica pura de los pulsos (tiempos, rampa, tiempo muerto; probada en el PC)
+src/Ds3231.*              Reloj DS3231 por I2C (leer, poner en hora, bit de oscilador parado)
+src/RtcCodec.*            Lógica pura: hora UTC <-> registros BCD del DS3231 (probada en el PC)
 src/ActuatorBank.*        Servo + par de relés: aplica «habilitado» y el sensor de cierre a todas las órdenes
 src/FactoryReset.*        Valores de fábrica (pin o web)
 src/StatusLed.*           LED RGB de estado del Wi-Fi
@@ -373,7 +440,9 @@ src/DoorState.h           Estado de la puerta (abierta/cerrada/manual)
 src/WifiSupervisor.*      Punto de acceso Wi-Fi y su vigilancia
 src/StationManager.*      Escaneo y conexión a otra red (modo estación)
 src/WifiReport.*          Informe del Wi-Fi por el monitor serie (arranque y cambios)
-src/WebAuth.*             PBKDF2, sesión, CSRF, bloqueo por IP
+src/WebAuth.*             Admin y Usuario: PBKDF2, una sesión por usuario, CSRF, bloqueo por IP
+src/UserAccount.*         Contraseña de «Usuario» (hash PBKDF2 en NVS; la pone Admin)
+src/AccessRules.*         Roles, rol mínimo de cada ruta y validación de la contraseña (puro)
 src/SecureWebServer.*     HTTPS (TLS), router con la protección de cada ruta, login
 src/HttpRoute.h, HttpUtil.*  Tipos del router, cabeceras de seguridad, respuestas
 src/FormParser.*          Validación estricta de campos de formulario (sin Arduino)
@@ -381,15 +450,22 @@ src/JsonWriter.*          JSON por trozos con escape automático (sin Arduino)
 src/PanelApi.*            API: estado del panel y abrir/cerrar/manual
 src/SettingsApi.*         API: configuración y hora del navegador
 src/WifiApi.*             API: escaneo y conexión a otra red
-src/SystemApi.*           API: valores de fábrica y actualizar firmware
+src/SystemApi.*           API: valores de fábrica, actualizar firmware y contraseña de «Usuario»
 src/IoApi.*               API: configuración de entradas y salidas (pestaña E/S)
 src/FirmwareUpdater.*     OTA: escribe, verifica la firma y gestiona la vuelta atrás
 src/Log.h                 Mensajes del monitor serie con nivel (LOGE/LOGW/LOGI/LOGD)
 src/WebAssets.h           GENERADO desde web/ (gzip); no editar
-web/                      index.html, login.html, brand.html, style.css, app.js
+web/                      index.html, login.html, brand.html, footer.html (autoría), style.css, app.js
 tools/build_web.py        Genera src/WebAssets.h y comprueba la CSP (en cada compilación)
 tools/gen_codemap.py      Genera docs/CODEMAP.md (en cada compilación)
 tools/generate_secrets.py Genera include/secrets.h y el certificado
 tools/sign_firmware.py    Claves de firma OTA (init) y paquetes .sgota (sign)
 test/test_*/              Pruebas en el PC (pio test -e native)
 ```
+
+## Autoría
+
+© 2026 **Juan Martin Muschietti**. Diseño, firmware y web de ServoGate. Todos los
+derechos reservados: prohibida su copia, modificación o distribución, total o parcial, sin
+autorización escrita del autor. El aviso aparece también en el pie de la web
+(`web/footer.html`, en el panel y en la página de acceso).

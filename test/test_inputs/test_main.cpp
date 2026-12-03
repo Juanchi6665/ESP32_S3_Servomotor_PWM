@@ -52,6 +52,35 @@ static void test_holidays_only() {
   TEST_ASSERT_TRUE(input_rules::isActive(input, false, false));  // actúa aunque no haya hora
 }
 
+static void test_active_level() {
+  // Activa en ALTO (por defecto): pin ALTO = activa.
+  TEST_ASSERT_TRUE(input_rules::isActiveLevel(true, false));
+  TEST_ASSERT_FALSE(input_rules::isActiveLevel(false, false));
+  // Activa en BAJO: pin BAJO = activa (contacto a GND).
+  TEST_ASSERT_TRUE(input_rules::isActiveLevel(false, true));
+  TEST_ASSERT_FALSE(input_rules::isActiveLevel(true, true));
+  TEST_ASSERT_FALSE(InputSettings{}.activeLow);  // por defecto: activa en ALTO
+
+  // Alarma activa en BAJO, "Cerrar con vuelta": el pin pasa a BAJO -> se activa -> cierra;
+  // vuelve a ALTO -> se desactiva -> abre.
+  const InputBinding alarm{ActuatorCommand::Close, InputMode::WithReturn};
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close,
+                    input_rules::commandOnEdge(alarm, input_rules::isActiveLevel(false, true)));
+  TEST_ASSERT_EQUAL(ActuatorCommand::Open,
+                    input_rules::commandOnEdge(alarm, input_rules::isActiveLevel(true, true)));
+}
+
+static void test_disabled_input_never_acts() {
+  InputSettings input{};
+  TEST_ASSERT_TRUE(input.enabled);  // por defecto habilitada
+  input.enabled = false;
+  input.holidaysOnly = false;
+  TEST_ASSERT_FALSE(input_rules::isActive(input, true, false));
+  TEST_ASSERT_FALSE(input_rules::isActive(input, false, false));
+  input.holidaysOnly = true;
+  TEST_ASSERT_FALSE(input_rules::isActive(input, true, true));  // ni siquiera en fecha anulada
+}
+
 static void test_default_input1_is_old_alarm() {
   const Settings s;
   const InputSettings &in1 = s.inputs[0];
@@ -70,6 +99,8 @@ int main() {
   RUN_TEST(test_with_return_does_opposite_on_low);
   RUN_TEST(test_high_only_ignores_low);
   RUN_TEST(test_holidays_only);
+  RUN_TEST(test_disabled_input_never_acts);
+  RUN_TEST(test_active_level);
   RUN_TEST(test_default_input1_is_old_alarm);
   return UNITY_END();
 }

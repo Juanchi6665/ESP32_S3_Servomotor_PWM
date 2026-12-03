@@ -5,6 +5,7 @@
 #include "ActuatorBank.h"
 #include "CloseSensor.h"
 #include "DoorController.h"
+#include "Ds3231.h"
 #include "FactoryReset.h"
 #include "FirmwareUpdater.h"
 #include "IoApi.h"
@@ -20,6 +21,7 @@
 #include "StatusLed.h"
 #include "SystemApi.h"
 #include "TimeKeeper.h"
+#include "UserAccount.h"
 #include "WebAuth.h"
 #include "WifiApi.h"
 #include "WifiReport.h"
@@ -31,12 +33,13 @@
 //
 //   ServoController  PWM LEDC 50 Hz + rampa de velocidad.
 //   DoorController   actuador servo: "abrir"/"cerrar" -> ángulos; recuerda el estado.
-//   RelayPair        par de relés siempre opuestos (abrir = relé 1, cerrar = relé 2).
+//   RelayPair        par de salidas por pulsos (abrir = relé 1, cerrar = relé 2; relé o PWM).
 //   CloseSensor      sensor de cierre (GPIO5, activado = BAJO).
 //   ActuatorBank     servo + par de relés: única puerta de entrada de las órdenes
 //                    (habilitado y enclavamiento de cierre con cierres pendientes).
 //   SettingsStore    servo, horario, fechas anuladas, actuadores y entradas (NVS).
-//   TimeKeeper       hora por NTP (Internet) o desde el navegador.
+//   Ds3231           reloj con pila por I2C (GPIO8/9): hora en UTC sin alimentación.
+//   TimeKeeper       hora por NTP (Internet), desde el navegador o del DS3231 (por ese orden).
 //   InputManager     3 entradas digitales -> órdenes a los actuadores asociados.
 //   FactoryReset     valores de fábrica por pin o desde la web.
 //   StatusLed        LED RGB de la placa: estado del AP y de la red Wi-Fi.
@@ -44,7 +47,8 @@
 //   WifiSupervisor   punto de acceso Wi-Fi propio (WPA2/WPA3) con reintentos.
 //   StationManager   escaneo y conexión opcional a otra red (elegida desde la web).
 //   WifiReport       toda la info del Wi-Fi por el monitor serie.
-//   WebAuth          contraseña (hash PBKDF2), sesión, CSRF y bloqueo por IP.
+//   UserAccount      contraseña de "Usuario" (solo Control), hash PBKDF2 en NVS.
+//   WebAuth          Admin y Usuario: contraseña (PBKDF2), sesiones, CSRF y bloqueo por IP.
 //   SecureWebServer  HTTPS (TLS 1.2, ECDSA P-256) con esp_https_server + router.
 //   *Api             controladores de la API web (registran sus rutas en el servidor).
 class App {
@@ -55,6 +59,8 @@ class App {
     uint8_t relay1Pin;
     uint8_t relay2Pin;
     uint8_t closeSensorPin;          // sensor de cierre (pull-up, activado = BAJO)
+    uint8_t rtcSdaPin;               // DS3231 (I2C)
+    uint8_t rtcSclPin;
     uint8_t factoryResetPin;
     uint32_t factoryResetWifiHoldMs;  // soltar entre este tiempo y el siguiente = solo Wi-Fi
     uint32_t factoryResetAllHoldMs;   // mantener hasta aquí = todo
@@ -87,6 +93,7 @@ class App {
   // aquellos de los que depende (las referencias se pasan en el constructor).
   ServoController servo_;
   SettingsStore settings_;
+  Ds3231 rtc_;
   TimeKeeper clock_;
   FactoryReset factoryReset_;
   StatusLed statusLed_;
@@ -99,6 +106,7 @@ class App {
   WifiSupervisor wifi_;
   StationManager station_;
   WifiReport wifiReport_;
+  UserAccount users_;
   WebAuth auth_;
   SecureWebServer web_;
   FirmwareUpdater firmware_;

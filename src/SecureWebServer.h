@@ -16,11 +16,14 @@
 //   PanelApi     GET /api/state, POST /api/door
 //   SettingsApi  GET|POST /api/settings, POST /api/time
 //   WifiApi      GET /api/wifi/networks, POST /api/wifi/scan|connect|forget
-//   SystemApi    POST /api/factory-reset
+//   IoApi        GET|POST /api/io
+//   SystemApi    POST /api/factory-reset, /api/firmware, /api/user
 // (Tabla completa con su protección: docs/CODEMAP.md, "Rutas HTTP".)
 //
 // Router: cada ruta declara su protección (http::Access) y dispatch() hace las
-// comprobaciones comunes antes del handler; ver HttpRoute.h.
+// comprobaciones comunes antes del handler; ver HttpRoute.h. Además cada ruta
+// declara el rol mínimo (Route::minRole, por defecto Admin): "Usuario" solo
+// llega a /, /api/state, /api/door y /api/time; lo demás le responde 403.
 //
 // Las peticiones se atienden en la tarea interna de esp_http_server, no en loop().
 class SecureWebServer {
@@ -58,7 +61,8 @@ class SecureWebServer {
   static esp_err_t dispatch(httpd_req_t *req);
   static esp_err_t handleNotFound(httpd_req_t *req, httpd_err_code_t error);
   esp_err_t handle(const http::Route &route, httpd_req_t *req);
-  bool authenticated(httpd_req_t *req, http::Activity activity);
+  // Sesión válida (cookie + IP + caducidad); `role` = de quién es.
+  bool authenticated(httpd_req_t *req, http::Activity activity, Role &role);
 
   esp_err_t getRoot(http::Request &request);
   esp_err_t getLogin(http::Request &request);

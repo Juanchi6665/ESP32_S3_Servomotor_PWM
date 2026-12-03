@@ -40,8 +40,9 @@ esp_err_t sendLoginPage(httpd_req_t *req, const char *status, const char *messag
 
 SecureWebServer::SecureWebServer(WebAuth &auth, const TlsMaterial &tls) : auth_(auth), tls_(tls) {
   // Rutas propias; las de /api las añaden los controladores.
+  // El panel lo pueden abrir los dos usuarios: la web muestra a "Usuario" solo Control.
   addRoute({"/", HTTP_GET, Access::Page, Activity::User, 0, this,
-            &http::bind<SecureWebServer, &SecureWebServer::getRoot>});
+            &http::bind<SecureWebServer, &SecureWebServer::getRoot>, Role::User});
   addRoute({"/login", HTTP_GET, Access::Public, Activity::Background, 0, this,
             &http::bind<SecureWebServer, &SecureWebServer::getLogin>});
   addRoute({"/login", HTTP_POST, Access::Public, Activity::User, 0, this,
@@ -126,28 +127,37 @@ esp_err_t SecureWebServer::dispatch(httpd_req_t *req) {
 
 esp_err_t SecureWebServer::handle(const Route &route, httpd_req_t *req) {
   char empty[1] = "";
-  Request request{req, empty, http::clientIp(req)};
+  Request request{req, empty, http::clientIp(req), Role::User};
 
   switch (route.access) {
     case Access::Public:
       break;
     case Access::Page:
-      if (!authenticated(req, route.activity)) return http::redirect(req, "/login");
+      if (!authenticated(req, route.activity, request.role)) return http::redirect(req, "/login");
+      if (!access_rules::allowed(route.minRole, request.role)) {
+        return http::sendText(req, "403 Forbidden", "text/plain", "Sin permiso");
+      }
       break;
     case Access::Session:
-      if (!authenticated(req, route.activity)) {
+      if (!authenticated(req, route.activity, request.role)) {
         return http::sendJsonError(req, "401 Unauthorized", "auth");
+      }
+      if (!access_rules::allowed(route.minRole, request.role)) {
+        return http::sendJsonError(req, "403 Forbidden", "sin permiso");
       }
       break;
     case Access::Mutation: {
-      // Orden: sesión -> origen -> token CSRF -> tipo de contenido -> cuerpo.
-      if (!authenticated(req, route.activity)) {
+      // Orden: sesión -> origen -> token CSRF -> rol -> tipo de contenido -> cuerpo.
+      if (!authenticated(req, route.activity, request.role)) {
         return http::sendJsonError(req, "401 Unauthorized", "auth");
       }
       char csrf[WebAuth::kTokenHexLen + 1];
       if (!http::isSameOriginRequest(req) || !http::readHeader(req, "X-CSRF-Token", csrf, sizeof(csrf)) ||
-          !auth_.validateCsrf(csrf)) {
+          !auth_.validateCsrf(request.role, csrf)) {
         return http::sendJsonError(req, "403 Forbidden", "csrf");
+      }
+      if (!access_rules::allowed(route.minRole, request.role)) {
+        return http::sendJsonError(req, "403 Forbidden", "sin permiso");
       }
       break;
     }
@@ -173,11 +183,11 @@ esp_err_t SecureWebServer::handle(const Route &route, httpd_req_t *req) {
   return result;
 }
 
-bool SecureWebServer::authenticated(httpd_req_t *req, Activity activity) {
+bool SecureWebServer::authenticated(httpd_req_t *req, Activity activity, Role &role) {
   char sessionId[WebAuth::kTokenHexLen + 1];
   size_t len = sizeof(sessionId);
   if (httpd_req_get_cookie_val(req, kSessionCookie, sessionId, &len) != ESP_OK) return false;
-  return auth_.validateSession(sessionId, http::clientIp(req), millis(), activity == Activity::User);
+  return auth_.validateSession(sessionId, http::clientIp(req), millis(), activity == Activity::User, role);
 }
 
 esp_err_t SecureWebServer::getRoot(Request &request) {
@@ -186,7 +196,8 @@ esp_err_t SecureWebServer::getRoot(Request &request) {
 }
 
 esp_err_t SecureWebServer::getLogin(Request &request) {
-  if (authenticated(request.raw, Activity::Background)) return http::redirect(request.raw, "/");
+  Role role;
+  if (authenticated(request.raw, Activity::Background, role)) return http::redirect(request.raw, "/");
   return sendLoginPage(request.raw, "200 OK", nullptr);
 }
 
@@ -210,8 +221,13 @@ esp_err_t SecureWebServer::postLogin(Request &request) {
   }
   if (read == BodyResult::Failed) return ESP_FAIL;
 
+  // Usuario elegido en la página de acceso: "admin" | "user".
+  char userText[8];
+  Role role = Role::Admin;
   char password[http::kMaxPasswordBody];
-  const bool parsed = http::formField(body, "password", password, sizeof(password));
+  const bool parsed = http::formField(body, "user", userText, sizeof(userText)) &&
+                      access_rules::parseRole(userText, role) &&
+                      http::formField(body, "password", password, sizeof(password));
   mbedtls_platform_zeroize(body, sizeof(body));
   if (!parsed) {
     mbedtls_platform_zeroize(password, sizeof(password));
@@ -221,7 +237,7 @@ esp_err_t SecureWebServer::postLogin(Request &request) {
   char sessionId[WebAuth::kTokenHexLen + 1];
   uint32_t retryAfterSec = 0;
   const WebAuth::LoginResult result =
-      auth_.login(password, request.clientIp, millis(), sessionId, retryAfterSec);
+      auth_.login(role, password, request.clientIp, millis(), sessionId, retryAfterSec);
   mbedtls_platform_zeroize(password, sizeof(password));  // la contraseña no queda en RAM
 
   switch (result) {
@@ -256,10 +272,11 @@ esp_err_t SecureWebServer::postLogout(Request &request) {
   // Solo se cierra la sesión del servidor con origen + token CSRF correctos.
   httpd_req_t *req = request.raw;
   char csrf[WebAuth::kTokenHexLen + 1];
-  if (http::isSameOriginRequest(req) && authenticated(req, Activity::Background) &&
-      http::readHeader(req, "X-CSRF-Token", csrf, sizeof(csrf)) && auth_.validateCsrf(csrf)) {
-    auth_.logout();
-    LOGI("auth", "Sesion cerrada");
+  Role role;
+  if (http::isSameOriginRequest(req) && authenticated(req, Activity::Background, role) &&
+      http::readHeader(req, "X-CSRF-Token", csrf, sizeof(csrf)) && auth_.validateCsrf(role, csrf)) {
+    auth_.logout(role);  // solo la sesión de quien sale: la del otro usuario sigue
+    LOGI("auth", "Sesion de %s cerrada", access_rules::roleLabel(role));
   }
   char cookie[96];
   snprintf(cookie, sizeof(cookie), "%s=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict",

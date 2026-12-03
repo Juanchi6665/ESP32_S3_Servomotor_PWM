@@ -1,6 +1,15 @@
 #pragma once
 
+#include <ctime>
+
 #include "DoorState.h"
+
+// Última orden que ejecutó un actuador (la web la muestra: "Cerrado por el horario · hoy 19:30").
+struct ActuatorAction {
+  DoorState state;
+  const char *source;  // "web", "horario", "entrada 1", "arranque"... (texto fijo)
+  time_t when;         // UTC; 0 si la hora no estaba fijada
+};
 
 // Interfaz común de los actuadores (servo y relés). Quien manda (horario,
 // entradas digitales, web) trabaja con esta interfaz a través de ActuatorBank

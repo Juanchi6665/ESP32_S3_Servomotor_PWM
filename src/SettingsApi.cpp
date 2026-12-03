@@ -59,8 +59,9 @@ void SettingsApi::registerRoutes(SecureWebServer &server) {
   server.addRoute({"/api/settings", HTTP_POST, Access::Mutation, Activity::User, kMaxSettingsBody,
                    this, &http::bind<SettingsApi, &SettingsApi::postSettings>});
   // La web envía la hora sola cada 10 min: no renueva la inactividad de la sesión.
+  // También "Usuario": su móvil puede dar la hora (NTP sigue teniendo prioridad).
   server.addRoute({"/api/time", HTTP_POST, Access::Mutation, Activity::Background, kMaxTimeBody,
-                   this, &http::bind<SettingsApi, &SettingsApi::postTime>});
+                   this, &http::bind<SettingsApi, &SettingsApi::postTime>, Role::User});
 }
 
 esp_err_t SettingsApi::sendSettings(httpd_req_t *req, const Settings &cfg) {

@@ -39,7 +39,7 @@ class ActuatorBank {
 
   Actuator &at(ActuatorId id);  // solo Servo o Relay1
   bool isEnabled(ActuatorId id) const;
-  // Estado de cualquiera de las 3 salidas (el relé 2 es el contrario del par).
+  // Estado de cualquiera de las 3 salidas (el relé 2 devuelve el del par).
   DoorState stateOf(ActuatorId id) const;
   bool closePending(ActuatorId id) const;
 

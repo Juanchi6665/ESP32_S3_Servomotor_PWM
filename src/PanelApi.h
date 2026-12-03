@@ -21,6 +21,8 @@
 //                     Responde el estado + "command": [{id, name, result}] con result =
 //                     done | already_open | already_closed | pending | disabled.
 // Las secciones de E/S, Wi-Fi y sistema las escriben IoApi, WifiApi y SystemApi.
+// Las dos rutas las puede usar "Usuario" (solo Control): a él /api/state le da
+// "role":"user" y omite Wi-Fi y sistema (valores de fábrica, firmware, usuarios).
 class PanelApi {
  public:
   struct Services {
@@ -30,7 +32,7 @@ class PanelApi {
     SettingsStore &settings;
     Scheduler &scheduler;
     TimeKeeper &clock;
-    const WebAuth &auth;  // solo para entregar el token CSRF a la web
+    const WebAuth &auth;  // solo para entregar el token CSRF de la sesión a la web
     WifiApi &wifi;
     SystemApi &system;
     IoApi &io;
@@ -52,7 +54,7 @@ class PanelApi {
   };
 
   // `report` != nullptr: añade "command": [{id, name, result}] (respuesta a /api/door).
-  esp_err_t sendState(httpd_req_t *req, const CommandReport *report = nullptr);
+  esp_err_t sendState(const http::Request &request, const CommandReport *report = nullptr);
 
   Services s_;
   uint32_t lastCommandMs_ = 0;  // solo la tarea HTTPS

@@ -6,6 +6,7 @@
 #include <mbedtls/platform_util.h>
 
 #include "Log.h"
+#include "UserAccount.h"
 
 namespace {
 // Compara dos cadenas en tiempo constante respecto al contenido: recorre
@@ -18,7 +19,7 @@ bool constantTimeEquals(const char *a, const char *b, size_t len) {
 }
 }  // namespace
 
-WebAuth::WebAuth(const Credentials &credentials) : credentials_(credentials) {}
+WebAuth::WebAuth(const Credentials &admin, const UserAccount &users) : admin_(admin), users_(users) {}
 
 void WebAuth::randomToken(char *out) {
   // esp_fill_random usa el RNG por hardware; con la radio Wi-Fi activa es
@@ -34,19 +35,25 @@ void WebAuth::randomToken(char *out) {
   mbedtls_platform_zeroize(raw, sizeof(raw));
 }
 
-bool WebAuth::verifyPassword(const char *password) const {
-  uint8_t derived[32];
+bool WebAuth::derive(const char *password, const uint8_t *salt, size_t saltLen, uint32_t iterations,
+                     uint8_t *out) {
   const uint32_t startMs = millis();
   const int rc = mbedtls_pkcs5_pbkdf2_hmac_ext(
-      MBEDTLS_MD_SHA256, reinterpret_cast<const unsigned char *>(password), strlen(password),
-      credentials_.salt, credentials_.saltLen, credentials_.iterations, sizeof(derived), derived);
-  const bool ok = (rc == 0) && constantTimeEquals(reinterpret_cast<const char *>(derived),
-                                                  reinterpret_cast<const char *>(credentials_.hash),
-                                                  sizeof(derived));
+      MBEDTLS_MD_SHA256, reinterpret_cast<const unsigned char *>(password), strlen(password), salt,
+      saltLen, iterations, kHashLen, out);
+  LOGD("auth", "PBKDF2 (%lu iteraciones) tardo %lu ms", static_cast<unsigned long>(iterations),
+       static_cast<unsigned long>(millis() - startMs));
+  return rc == 0;
+}
+
+bool WebAuth::verifyPassword(Role role, const char *password) const {
+  Credentials credentials = admin_;
+  if (role == Role::User && !users_.credentials(credentials)) return false;  // desactivado
+  uint8_t derived[kHashLen];
+  const bool ok = derive(password, credentials.salt, credentials.saltLen, credentials.iterations, derived) &&
+                  constantTimeEquals(reinterpret_cast<const char *>(derived),
+                                     reinterpret_cast<const char *>(credentials.hash), kHashLen);
   mbedtls_platform_zeroize(derived, sizeof(derived));  // no dejar restos en RAM
-  LOGD("auth", "PBKDF2 (%lu iteraciones) tardo %lu ms",
-                static_cast<unsigned long>(credentials_.iterations),
-                static_cast<unsigned long>(millis() - startMs));
   return ok;
 }
 
@@ -89,30 +96,32 @@ uint32_t WebAuth::remainingLockMs(const ClientRecord &record, uint32_t nowMs) {
   return elapsed >= record.lockDurationMs ? 0 : record.lockDurationMs - elapsed;
 }
 
-WebAuth::LoginResult WebAuth::login(const char *password, uint32_t clientIp, uint32_t nowMs,
-                                    char *sessionIdOut, uint32_t &retryAfterSecOut) {
-  const LoginResult result = checkPassword(password, clientIp, nowMs, retryAfterSecOut);
+WebAuth::LoginResult WebAuth::login(Role role, const char *password, uint32_t clientIp,
+                                    uint32_t nowMs, char *sessionIdOut, uint32_t &retryAfterSecOut) {
+  const LoginResult result = checkPassword(role, password, clientIp, nowMs, retryAfterSecOut);
   if (result != LoginResult::Ok) return result;
 
-  // Sesión única: un login nuevo invalida la anterior. Tokens nuevos en cada
-  // login (evita "session fixation").
-  session_.active = true;
-  randomToken(session_.id);
-  randomToken(session_.csrf);
-  session_.clientIp = clientIp;
-  session_.createdMs = nowMs;
-  session_.lastSeenMs = nowMs;
-  memcpy(sessionIdOut, session_.id, kTokenHexLen + 1);
-  LOGI("auth", "Sesion iniciada desde %s", IPAddress(clientIp).toString().c_str());
+  // Una sesión por usuario: un login nuevo invalida la anterior de ESE usuario.
+  // Tokens nuevos en cada login (evita "session fixation").
+  Session &session = sessions_[index(role)];
+  session.active = true;
+  randomToken(session.id);
+  randomToken(session.csrf);
+  session.clientIp = clientIp;
+  session.createdMs = nowMs;
+  session.lastSeenMs = nowMs;
+  memcpy(sessionIdOut, session.id, kTokenHexLen + 1);
+  LOGI("auth", "Sesion de %s iniciada desde %s", access_rules::roleLabel(role),
+       IPAddress(clientIp).toString().c_str());
   return LoginResult::Ok;
 }
 
 WebAuth::LoginResult WebAuth::reauthenticate(const char *password, uint32_t clientIp,
                                              uint32_t nowMs, uint32_t &retryAfterSecOut) {
-  return checkPassword(password, clientIp, nowMs, retryAfterSecOut);
+  return checkPassword(Role::Admin, password, clientIp, nowMs, retryAfterSecOut);
 }
 
-WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clientIp,
+WebAuth::LoginResult WebAuth::checkPassword(Role role, const char *password, uint32_t clientIp,
                                             uint32_t nowMs, uint32_t &retryAfterSecOut) {
   ClientRecord *found = recordFor(clientIp, nowMs);
   if (found == nullptr) {
@@ -137,7 +146,7 @@ WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clien
     return LoginResult::LockedOut;
   }
 
-  if (!verifyPassword(password)) {
+  if (!verifyPassword(role, password)) {
     record.failures = record.failures < 255 ? record.failures + 1 : 255;
     record.lastFailureMs = nowMs;
     hasGlobalFailure_ = true;
@@ -147,8 +156,8 @@ WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clien
       const uint8_t doublings = min<uint8_t>(record.failures - kFailuresBeforeLock, 6);
       record.lockDurationMs = min(kBaseLockMs << doublings, kMaxLockMs);
     }
-    LOGW("auth", "Contrasena incorrecta desde %s (fallo %u)",
-                  IPAddress(clientIp).toString().c_str(), record.failures);
+    LOGW("auth", "Contrasena de %s incorrecta desde %s (fallo %u)", access_rules::roleLabel(role),
+         IPAddress(clientIp).toString().c_str(), record.failures);
     return LoginResult::WrongPassword;
   }
 
@@ -156,26 +165,34 @@ WebAuth::LoginResult WebAuth::checkPassword(const char *password, uint32_t clien
   return LoginResult::Ok;
 }
 
-bool WebAuth::validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs,
-                              bool touch) {
-  if (!session_.active || strlen(sessionId) != kTokenHexLen) return false;
-  if (!constantTimeEquals(sessionId, session_.id, kTokenHexLen)) return false;
+bool WebAuth::validateSession(const char *sessionId, uint32_t clientIp, uint32_t nowMs, bool touch,
+                              Role &roleOut) {
+  if (strlen(sessionId) != kTokenHexLen) return false;
+  for (size_t i = 0; i < access_rules::kRoleCount; ++i) {
+    Session &session = sessions_[i];
+    if (!session.active || !constantTimeEquals(sessionId, session.id, kTokenHexLen)) continue;
 
-  if (session_.clientIp != clientIp || nowMs - session_.lastSeenMs > kSessionIdleTimeoutMs ||
-      nowMs - session_.createdMs > kSessionMaxLifetimeMs) {
-    logout();  // cookie válida pero desde otra IP o caducada: se invalida
-    return false;
+    const Role role = static_cast<Role>(i);
+    if (session.clientIp != clientIp || nowMs - session.lastSeenMs > kSessionIdleTimeoutMs ||
+        nowMs - session.createdMs > kSessionMaxLifetimeMs) {
+      logout(role);  // cookie válida pero desde otra IP o caducada: se invalida
+      return false;
+    }
+    if (touch) session.lastSeenMs = nowMs;
+    roleOut = role;
+    return true;
   }
-  if (touch) session_.lastSeenMs = nowMs;
-  return true;
+  return false;
 }
 
-bool WebAuth::validateCsrf(const char *token) const {
-  return session_.active && strlen(token) == kTokenHexLen &&
-         constantTimeEquals(token, session_.csrf, kTokenHexLen);
+bool WebAuth::validateCsrf(Role role, const char *token) const {
+  const Session &session = sessions_[index(role)];
+  return session.active && strlen(token) == kTokenHexLen &&
+         constantTimeEquals(token, session.csrf, kTokenHexLen);
 }
 
-void WebAuth::logout() {
-  mbedtls_platform_zeroize(&session_, sizeof(session_));
-  session_.active = false;
+void WebAuth::logout(Role role) {
+  Session &session = sessions_[index(role)];
+  mbedtls_platform_zeroize(&session, sizeof(session));
+  session.active = false;
 }

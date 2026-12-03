@@ -48,6 +48,27 @@ const char *validateIo(const Settings &s) {
   }
   return nullptr;
 }
+
+const char *validatePairOutput(const PairOutputSettings &p) {
+  using P = PairOutputSettings;
+  if (static_cast<uint8_t>(p.kind) > static_cast<uint8_t>(OutputKind::Pwm)) return "tipo de salida no válido";
+  if (p.openTenths < P::kMinTenths || p.openTenths > P::kMaxTenths || p.closeTenths < P::kMinTenths ||
+      p.closeTenths > P::kMaxTenths) {
+    return "tiempo de pulso fuera de 0,1-600 s";
+  }
+  // Los parámetros del PWM solo se exigen en modo PWM: así cambiar a relé no
+  // obliga a corregir una rampa que ya no se usa.
+  if (p.kind != OutputKind::Pwm) return nullptr;
+  if (p.pwmFrequencyHz < P::kMinPwmHz || p.pwmFrequencyHz > P::kMaxPwmHz) {
+    return "frecuencia PWM fuera de 100-40000 Hz";
+  }
+  if (p.pwmDutyPercent < 1 || p.pwmDutyPercent > 100) return "ciclo útil fuera de 1-100 %";
+  if (p.pwmRampMs > P::kMaxRampMs) return "rampa fuera de 0-10000 ms";
+  // La rampa sube al empezar y baja al terminar, dentro del pulso: caben las dos.
+  const uint32_t shortestMs = 100u * std::min(p.openTenths, p.closePulseTenths());
+  if (2u * p.pwmRampMs > shortestMs) return "la rampa (subida + bajada) no cabe en el pulso";
+  return nullptr;
+}
 }  // namespace
 
 const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
@@ -67,6 +88,7 @@ const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   if (s.tzOffsetMin < -12 * 60 || s.tzOffsetMin > 14 * 60) return "zona horaria no válida";
   if (s.holidayCount > Settings::kMaxHolidays) return "demasiadas fechas anuladas";
   if (const char *error = validateIo(s)) return error;
+  if (const char *error = validatePairOutput(s.pairOutput)) return error;
 
   for (size_t i = 0; i < s.holidayCount; ++i) {
     if (!isValidDate(s.holidays[i])) return "fecha no válida";

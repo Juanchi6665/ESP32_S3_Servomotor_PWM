@@ -5,13 +5,16 @@
 #include "DoorController.h"
 #include "FormParser.h"
 #include "HttpUtil.h"
+#include "InputRules.h"
 #include "Log.h"
 
 using http::Access;
 using http::Activity;
 
 namespace {
-// 6 nombres de hasta 24 bytes codificados (%XX = ×3) + flags + 6 asociaciones ≈ 780 B.
+// 6 nombres de hasta 24 bytes codificados (%XX = ×3) + flags + 6 asociaciones
+// + 7 campos del par (≈ 80 B) + 3 "i<N>enabled" y 3 "i<N>activeLow" (≈ 85 B)
+// ≈ 905 B en el peor caso (< 1024: queda poco margen).
 constexpr size_t kMaxIoBody = SecureWebServer::kMaxBodyBytes;
 
 const char *commandName(ActuatorCommand c) {
@@ -68,11 +71,31 @@ bool readFlag(const char *body, const char *key, bool &out) {
   char field[4];
   return http::formField(body, key, field, sizeof(field)) && form::parseFlag(field, out);
 }
+
+// Entero sin signo de hasta 5 cifras y como mucho `maxValue` (el rango fino lo
+// comprueba normalizeSettings, con mensajes claros).
+template <class T>
+bool readNumber(const char *body, const char *key, uint32_t maxValue, T &out) {
+  char field[8];
+  uint64_t value = 0;
+  if (!http::formField(body, key, field, sizeof(field)) || !form::parseUnsigned(field, 5, maxValue, value)) {
+    return false;
+  }
+  out = static_cast<T>(value);
+  return true;
+}
+
+const char *kindName(OutputKind kind) { return kind == OutputKind::Pwm ? "pwm" : "relay"; }
 }  // namespace
 
-IoApi::IoApi(SettingsStore &settings, ActuatorBank &actuators, InputManager &inputs, CloseSensor &sensor,
-             TimeKeeper &clock)
-    : settings_(settings), actuators_(actuators), inputs_(inputs), sensor_(sensor), clock_(clock) {}
+IoApi::IoApi(SettingsStore &settings, ActuatorBank &actuators, RelayPair &relays, InputManager &inputs,
+             CloseSensor &sensor, TimeKeeper &clock)
+    : settings_(settings),
+      actuators_(actuators),
+      relays_(relays),
+      inputs_(inputs),
+      sensor_(sensor),
+      clock_(clock) {}
 
 void IoApi::registerRoutes(SecureWebServer &server) {
   server.addRoute({"/api/io", HTTP_GET, Access::Session, Activity::Background, 0, this,
@@ -94,12 +117,34 @@ void IoApi::writeStatus(JsonWriter &json) const {
     json.boolean("commandable", commandable);  // false = relé 2 (sigue al relé 1)
     json.boolean("enabled", actuators_.isEnabled(id));
     json.boolean("scheduled", commandable && a.scheduled);
-    // Relés: "open" = activado. El relé 2 es el contrario del par.
+    // Par: última orden aceptada (abierto/cerrado); el relé 2 devuelve la del par.
     json.string("state", DoorController::stateName(actuators_.stateOf(id)));
     json.boolean("pending", commandable && actuators_.closePending(id));  // cierre esperando al sensor
     json.boolean("ready", actuators_.at(id).ready());
     json.end();
   }
+  json.end();
+
+  // Pulso del par en este momento (lo que hay de verdad en las salidas).
+  const RelayPair::Status pulse = relays_.status();
+  json.beginObject("pulse");
+  json.string("kind", kindName(pulse.kind));
+  json.boolean("pwmReady", pulse.pwmReady);
+  json.string("active", commandName(pulse.active));  // pulso en curso o esperando el tiempo muerto
+  json.boolean("deadTime", pulse.deadTime);
+  json.number("remainingMs", pulse.remainingMs);
+  json.number("out1", pulse.level1);  // ‰ (0 = apagada)
+  json.number("out2", pulse.level2);
+  json.end();
+
+  // Última orden del par (como "last" del servo en PanelApi): quién y cuándo.
+  const ActuatorAction last = relays_.lastAction();
+  char lastAt[20];
+  TimeKeeper::formatUtc(last.when, clock_.offsetMinutes(), lastAt, sizeof(lastAt));
+  json.beginObject("relayLast");
+  json.string("state", DoorController::stateName(last.state));
+  json.string("source", last.source);
+  json.string("at", lastAt);
   json.end();
 
   json.beginObject("sensor");  // sensor de cierre (GPIO5)
@@ -114,7 +159,10 @@ void IoApi::writeStatus(JsonWriter &json) const {
     json.string("name", cfg.inputs[i].name);
     json.number("pin", inputs_.pin(i));
     json.boolean("high", inputs_.high(i));
+    json.boolean("activeLow", cfg.inputs[i].activeLow);
+    json.boolean("active", input_rules::isActiveLevel(inputs_.high(i), cfg.inputs[i].activeLow));
     json.boolean("holidaysOnly", cfg.inputs[i].holidaysOnly);
+    json.boolean("enabled", cfg.inputs[i].enabled);  // deshabilitada: Control no la muestra
     json.end();
   }
   json.end();
@@ -140,12 +188,24 @@ esp_err_t IoApi::sendIo(httpd_req_t *req, const Settings &cfg) {
     json.end();
   }
   json.end();
+  const PairOutputSettings &p = cfg.pairOutput;
+  json.beginObject("pair");
+  json.string("kind", kindName(p.kind));
+  json.number("open", p.openTenths);  // décimas de segundo
+  json.number("close", p.closeTenths);
+  json.boolean("same", p.sameTime);
+  json.number("hz", p.pwmFrequencyHz);
+  json.number("duty", p.pwmDutyPercent);
+  json.number("ramp", p.pwmRampMs);
+  json.end();
   json.beginArray("inputs");
   for (size_t i = 0; i < kInputCount; ++i) {
     const InputSettings &in = cfg.inputs[i];
     json.beginObject();
     json.string("name", in.name);
     json.number("pin", inputs_.pin(i));
+    json.boolean("enabled", in.enabled);
+    json.boolean("activeLow", in.activeLow);
     json.boolean("holidaysOnly", in.holidaysOnly);
     json.beginArray("bindings");  // índice = actuador
     for (const InputBinding &b : in.bindings) {
@@ -192,10 +252,39 @@ esp_err_t IoApi::postIo(http::Request &request) {
     return http::sendJsonError(req, "400 Bad Request", "sensorEnabled");
   }
 
+  PairOutputSettings &p = next.pairOutput;
+  char kind[8];
+  if (!http::formField(body, "pkind", kind, sizeof(kind))) return http::sendJsonError(req, "400 Bad Request", "pkind");
+  if (strcmp(kind, "relay") == 0) {
+    p.kind = OutputKind::Relay;
+  } else if (strcmp(kind, "pwm") == 0) {
+    p.kind = OutputKind::Pwm;
+  } else {
+    return http::sendJsonError(req, "400 Bad Request", "tipo de salida no válido");
+  }
+  if (!readNumber(body, "popen", PairOutputSettings::kMaxTenths, p.openTenths) ||
+      !readNumber(body, "pclose", PairOutputSettings::kMaxTenths, p.closeTenths)) {
+    return http::sendJsonError(req, "400 Bad Request", "tiempo de pulso fuera de 0,1-600 s");
+  }
+  if (!readFlag(body, "psame", p.sameTime)) return http::sendJsonError(req, "400 Bad Request", "psame");
+  if (!readNumber(body, "phz", PairOutputSettings::kMaxPwmHz, p.pwmFrequencyHz)) {
+    return http::sendJsonError(req, "400 Bad Request", "frecuencia PWM fuera de 100-40000 Hz");
+  }
+  if (!readNumber(body, "pduty", 100, p.pwmDutyPercent)) {
+    return http::sendJsonError(req, "400 Bad Request", "ciclo útil fuera de 1-100 %");
+  }
+  if (!readNumber(body, "pramp", PairOutputSettings::kMaxRampMs, p.pwmRampMs)) {
+    return http::sendJsonError(req, "400 Bad Request", "rampa fuera de 0-10000 ms");
+  }
+
   for (size_t i = 0; i < kInputCount; ++i) {
     InputSettings &in = next.inputs[i];
     snprintf(key, sizeof(key), "i%uname", static_cast<unsigned>(i));
     if (!readName(body, key, in.name)) return http::sendJsonError(req, "400 Bad Request", "nombre de entrada no válido");
+    snprintf(key, sizeof(key), "i%uenabled", static_cast<unsigned>(i));
+    if (!readFlag(body, key, in.enabled)) return http::sendJsonError(req, "400 Bad Request", "enabled");
+    snprintf(key, sizeof(key), "i%uactiveLow", static_cast<unsigned>(i));
+    if (!readFlag(body, key, in.activeLow)) return http::sendJsonError(req, "400 Bad Request", "activeLow");
     snprintf(key, sizeof(key), "i%uholidays", static_cast<unsigned>(i));
     if (!readFlag(body, key, in.holidaysOnly)) return http::sendJsonError(req, "400 Bad Request", "holidays");
     for (size_t a = 0; a < kCommandableCount; ++a) {  // servo y par de relés
@@ -212,7 +301,7 @@ esp_err_t IoApi::postIo(http::Request &request) {
   if (error != nullptr) return http::sendJsonError(req, "400 Bad Request", error);
   if (!settings_.save(next)) return http::sendJsonError(req, "500 Internal Server Error", "nvs");
 
-  actuators_.applySettings();  // p. ej. un relé recién deshabilitado se suelta
+  actuators_.applySettings();  // p. ej. par deshabilitado o cambio relé/PWM: corta el pulso
   LOGI("cfg", "Entradas y salidas guardadas desde la web");
   return sendIo(req, next);
 }

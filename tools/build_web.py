@@ -4,6 +4,7 @@
   web/index.html   panel (requiere sesión)      -> gzip
   web/login.html   acceso (con marcador ERROR)  -> dos trozos de texto
   web/brand.html   marca común, se inserta en {{BRAND}}
+  web/footer.html  pie de página común (autoría), se inserta en {{FOOTER}}
   web/style.css    estilos                      -> gzip, URL versionada
   web/app.js       lógica del panel             -> gzip, URL versionada
 
@@ -94,6 +95,7 @@ def build(root: Path) -> str:
     css = read(root, "style.css")
     js = read(root, "app.js")
     brand = strip_html_comments(read(root, "brand.html")).strip()
+    footer = strip_html_comments(read(root, "footer.html")).strip()
     check_js("app.js", js)
 
     css_url = f"/style.css?v={short_hash(css.encode())}"
@@ -101,7 +103,8 @@ def build(root: Path) -> str:
 
     def page(name: str) -> str:
         html = strip_html_comments(read(root, name))
-        html = html.replace("{{BRAND}}", brand).replace("{{CSS}}", css_url).replace("{{JS}}", js_url)
+        html = html.replace("{{BRAND}}", brand).replace("{{FOOTER}}", footer)
+        html = html.replace("{{CSS}}", css_url).replace("{{JS}}", js_url)
         if "{{" in html:
             raise WebRuleError(f"web/{name}: marcador {{...}} desconocido")
         check_html(name, html)

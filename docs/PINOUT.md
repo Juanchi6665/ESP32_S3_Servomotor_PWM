@@ -27,12 +27,12 @@
 | 07 | GPIO 7 | ADC1_CH6, Touch 7 | **Entrada 3** |
 | 08 | GPIO 15 | ADC2_CH4, XTAL_32K_P | libre |
 | 09 | GPIO 16 | ADC2_CH5, XTAL_32K_N | libre |
-| 10 | GPIO 17 | ADC2_CH6, UART1 TX | **Relé 1** |
-| 11 | GPIO 18 | ADC2_CH7, UART1 RX | **Relé 2** |
-| 12 | GPIO 8 | I2C SDA por defecto, Touch 8 | reservado I2C (p. ej. reloj DS3231) |
+| 10 | GPIO 17 | ADC2_CH6, UART1 TX | **Relé 1 / salida 1 (abrir; relé o PWM)** |
+| 11 | GPIO 18 | ADC2_CH7, UART1 RX | **Relé 2 / salida 2 (cerrar; relé o PWM)** |
+| 12 | GPIO 8 | I2C SDA por defecto, Touch 8 | **Reloj DS3231** (I2C) |
 | 13 | GPIO 3 | Strapping JTAG, Touch 3 | NO USAR |
 | 14 | GPIO 46 | SOLO ENTRADA, strapping | NO USAR |
-| 15 | GPIO 9 | I2C SCL por defecto, Touch 9 | reservado I2C (p. ej. reloj DS3231) |
+| 15 | GPIO 9 | I2C SCL por defecto, Touch 9 | **Reloj DS3231** (I2C) |
 | 16 | GPIO 10 | SPI CS, Touch 10 | libre |
 | 17 | GPIO 11 | SPI MOSI, Touch 11 | libre |
 | 18 | GPIO 12 | SPI CLK, Touch 12 | libre |
@@ -91,11 +91,11 @@
 |---|---:|---|---|
 | Entradas 1–3 | 4, 6, 7 | J1 pines 04, 06, 07 | Sin función especial. La 1 conserva GPIO4 (antigua alarma) |
 | Sensor de cierre | 5 | J1 pin 05 | Entre las entradas; activado = BAJO (pull-up interno: cable cortado = no activado) |
-| Relé 1, relé 2 (par) | 17, 18 | J1 pines 10–11 | Seguidos, sin función especial en uso (UART1 no se usa) ni pines de arranque |
+| Relé 1, relé 2 (par por pulsos, relé o PWM) | 17, 18 | J1 pines 10–11 | Seguidos, sin función especial en uso (UART1 no se usa) ni pines de arranque; cualquier GPIO admite LEDC (PWM) |
 | Servo | 14 | J1 pin 20 | Al lado de 5V (pin 21) y GND (pin 22): señal y masa del servo juntas |
 | Valores de fábrica | 13 | J1 pin 19 | Cerca de GND; pulsador a GND (pull-up interno) |
 | LED de estado | 48 | J3 pin 16 | LED RGB integrado (si no enciende: 38) |
-| Reservados | 8, 9 | J1 pines 12, 15 | I2C por defecto: para un futuro reloj DS3231 |
+| Reloj DS3231 (SDA, SCL) | 8, 9 | J1 pines 12, 15 | Pines I2C por defecto del ESP32-S3. Módulo a 3,3 V (sus pull-up van a su VCC) |
 
 Todo el cableado externo queda en el conector izquierdo **J1**.
 

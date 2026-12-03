@@ -13,8 +13,11 @@
 // Versión del formato guardado. v2: tipo de servo. v3: relés y 4 entradas.
 // v4: relés en par (el 2 sigue al 1), sensor de cierre en GPIO5 y 3 entradas.
 // v5: días de apertura y días de cierre por separado.
+// v6: el par de relés trabaja por pulsos (tiempos) y puede ser relé o PWM.
+// v7: cada entrada se puede deshabilitar.
+// v8: cada entrada elige su nivel activo (ALTO o BAJO).
 // Cambiar Settings exige subirla (ver SettingsMigration.h; un static_assert lo vigila).
-constexpr uint16_t kSettingsFormatVersion = 5;
+constexpr uint16_t kSettingsFormatVersion = 8;
 
 constexpr size_t kActuatorCount = 3;     // salidas con nombre: servo, relé 1, relé 2
 constexpr size_t kCommandableCount = 2;  // reciben órdenes: servo y el par de relés
@@ -23,25 +26,26 @@ constexpr size_t kIoNameSize = 25;       // nombre de hasta 24 bytes + '\0'
 
 // Actuadores (salidas). El valor es el índice en Settings::actuators.
 // Servo y Relay1 reciben órdenes (índice < kCommandableCount). Relay1 representa
-// el PAR de relés: el relé 2 hace siempre lo contrario del 1 y no tiene órdenes,
+// el PAR de salidas (relé 1 = abrir, relé 2 = cerrar): el relé 2 no tiene órdenes,
 // horario ni "habilitado" propios (solo nombre y nivel activo).
 enum class ActuatorId : uint8_t { Servo = 0, Relay1 = 1, Relay2 = 2 };
 
-// Orden para un actuador. Servo: ángulo de abierto/cerrado. Par de relés:
-// abrir = relé 1 activado + relé 2 suelto; cerrar = relé 1 suelto + relé 2 activado.
+// Orden para un actuador. Servo: ángulo de abierto/cerrado. Par de salidas:
+// abrir = pulso en la salida 1; cerrar = pulso en la salida 2 (ver PairOutputSettings).
 enum class ActuatorCommand : uint8_t { None = 0, Open = 1, Close = 2 };
 
-// Qué hace una entrada al volver a BAJO.
+// Qué hace una entrada al dejar de estar activa. "Activa" = su nivel activo
+// (ALTO por defecto; BAJO con InputSettings::activeLow).
 enum class InputMode : uint8_t {
-  WithReturn = 0,  // ALTO hace la acción; BAJO, la contraria
-  HighOnly = 1,    // solo actúa al pasar a ALTO
+  WithReturn = 0,  // al activarse hace la acción; al desactivarse, la contraria
+  HighOnly = 1,    // solo actúa al activarse (nombre histórico: "solo ALTO")
 };
 
 struct ActuatorSettings {
   char name[kIoNameSize];
-  bool enabled;    // deshabilitado: ignora todas las órdenes (relés: los dos sueltos)
+  bool enabled;    // deshabilitado: ignora todas las órdenes (par: las dos salidas apagadas)
   bool scheduled;  // lo controla el horario automático
-  bool activeLow;  // solo relés: el módulo se activa con nivel BAJO
+  bool activeLow;  // solo relés en modo Relé: el módulo se activa con nivel BAJO
   // (Relé 2: `enabled` y `scheduled` no se usan; manda el relé 1, que es el par.)
 };
 
@@ -54,6 +58,36 @@ struct InputSettings {
   char name[kIoNameSize];
   bool holidaysOnly = true;  // solo actúa en fechas anuladas
   InputBinding bindings[kCommandableCount] = {};  // índice = ActuatorId (servo, par de relés)
+  bool enabled = true;  // deshabilitada: ignora sus cambios y no se muestra en Control
+  // Nivel activo: false = activa en ALTO (por defecto; con el pull-up, cable cortado =
+  // activa); true = activa en BAJO (contacto a GND = activa; cable cortado = inactiva).
+  bool activeLow = false;
+};
+
+// Tipo de las dos salidas del par (las dos iguales).
+enum class OutputKind : uint8_t {
+  Relay = 0,  // encendido/apagado (con "activo en BAJO" de cada relé)
+  Pwm = 1,    // MOSFET: PWM con frecuencia, ciclo útil y rampa (activo = ALTO)
+};
+
+// Salidas del par por pulsos: abrir = salida 1 encendida durante `openTenths`;
+// cerrar = salida 2 encendida durante el tiempo de cierre. En reposo, las dos apagadas.
+struct PairOutputSettings {
+  static constexpr uint16_t kMinTenths = 1;       // 0,1 s
+  static constexpr uint16_t kMaxTenths = 6000;    // 600,0 s
+  static constexpr uint32_t kMinPwmHz = 100;
+  static constexpr uint32_t kMaxPwmHz = 40000;
+  static constexpr uint16_t kMaxRampMs = 10000;
+
+  uint32_t pwmFrequencyHz = 20000;  // 20 kHz: no se oye en el motor
+  uint16_t openTenths = 50;         // tiempo de apertura en décimas de segundo
+  uint16_t closeTenths = 50;        // tiempo de cierre (si no se usa el mismo)
+  uint16_t pwmRampMs = 0;           // subida al empezar y bajada al terminar (dentro del pulso)
+  OutputKind kind = OutputKind::Relay;
+  bool sameTime = true;             // cerrar usa el tiempo de apertura
+  uint8_t pwmDutyPercent = 100;     // 1-100 %
+
+  uint16_t closePulseTenths() const { return sameTime ? openTenths : closeTenths; }
 };
 
 struct Settings {
@@ -103,6 +137,9 @@ struct Settings {
   // relés solo cierran con el sensor activado; si no, el cierre queda pendiente.
   // Deshabilitado por defecto: sin el sensor cableado, nada se bloquea.
   bool closeSensorEnabled = false;
+
+  // Par de salidas por pulsos (relé o PWM): tiempos y parámetros del PWM.
+  PairOutputSettings pairOutput;
 
   bool isHoliday(uint32_t yyyymmdd) const;
   const ActuatorSettings &actuator(ActuatorId id) const { return actuators[static_cast<size_t>(id)]; }

@@ -38,19 +38,24 @@ void InputManager::update(uint32_t nowMs) {
 void InputManager::handleEdge(size_t index, bool rose) {
   const Settings s = settings_.get();
   const InputSettings &input = s.inputs[index];
-  LOGI("entrada", "%s (GPIO%u) -> %s", input.name, inputs_[index].pin(), levelText(rose));
+  // "Activada" según su nivel activo (ALTO por defecto; BAJO con activeLow).
+  const bool activated = input_rules::isActiveLevel(rose, input.activeLow);
+  LOGI("entrada", "%s (GPIO%u) -> %s (%s)", input.name, inputs_[index].pin(), levelText(rose),
+       activated ? "activa" : "inactiva");
 
   const TimeKeeper::LocalTime now = clock_.now();
   const bool holiday = now.valid && s.isHoliday(now.ymd);
   if (!input_rules::isActive(input, now.valid, holiday)) {
     LOGI("entrada", "%s: cambio ignorado (%s)", input.name,
-         now.valid ? "solo actua en fechas anuladas" : "hora sin sincronizar");
+         !input.enabled ? "deshabilitada"
+         : now.valid    ? "solo actua en fechas anuladas"
+                        : "hora sin sincronizar");
     return;
   }
   // Asociaciones al servo y al par de relés. ActuatorBank aplica "habilitado" y
   // el enclavamiento de cierre (un cierre sin sensor queda pendiente).
   for (size_t a = 0; a < kCommandableCount; ++a) {
-    const ActuatorCommand command = input_rules::commandOnEdge(input.bindings[a], rose);
+    const ActuatorCommand command = input_rules::commandOnEdge(input.bindings[a], activated);
     if (command != ActuatorCommand::None) {
       actuators_.command(static_cast<ActuatorId>(a), command, kSources[index]);
     }

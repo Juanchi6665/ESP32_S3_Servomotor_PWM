@@ -11,29 +11,20 @@ using http::Activity;
 
 namespace {
 constexpr size_t kMaxCommandBody = 64;
-
-// Hora local "AAAA-MM-DD HH:MM" de un instante UTC ("" si no hay hora).
-void formatUtc(time_t utc, int16_t offsetMin, char *out, size_t size) {
-  if (utc == 0) {
-    out[0] = '\0';
-    return;
-  }
-  TimeKeeper::format(TimeKeeper::fromLocalEpoch(static_cast<int64_t>(utc) + offsetMin * 60LL), out,
-                     size);
-}
 }  // namespace
 
 PanelApi::PanelApi(const Services &services) : s_(services) {}
 
 void PanelApi::registerRoutes(SecureWebServer &server) {
   // Sondeo automático de la web cada 1,5 s: no cuenta como actividad.
+  // Pantalla Control: también para "Usuario".
   server.addRoute({"/api/state", HTTP_GET, Access::Session, Activity::Background, 0, this,
-                   &http::bind<PanelApi, &PanelApi::getState>});
+                   &http::bind<PanelApi, &PanelApi::getState>, Role::User});
   server.addRoute({"/api/door", HTTP_POST, Access::Mutation, Activity::User, kMaxCommandBody, this,
-                   &http::bind<PanelApi, &PanelApi::postDoor>});
+                   &http::bind<PanelApi, &PanelApi::postDoor>, Role::User});
 }
 
-esp_err_t PanelApi::getState(http::Request &request) { return sendState(request.raw); }
+esp_err_t PanelApi::getState(http::Request &request) { return sendState(request); }
 
 esp_err_t PanelApi::postDoor(http::Request &request) {
   httpd_req_t *req = request.raw;
@@ -103,10 +94,12 @@ esp_err_t PanelApi::postDoor(http::Request &request) {
   }
 
   lastCommandMs_ = now;
-  return sendState(req, &report);
+  return sendState(request, &report);
 }
 
-esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
+esp_err_t PanelApi::sendState(const http::Request &request, const CommandReport *report) {
+  httpd_req_t *req = request.raw;
+  const bool admin = request.role == Role::Admin;
   const Settings cfg = s_.settings.get();
   const int16_t tz = s_.clock.offsetMinutes();
 
@@ -116,7 +109,7 @@ esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
 
   const DoorController::Action last = s_.door.lastAction();
   char lastAt[20];
-  formatUtc(last.when, tz, lastAt, sizeof(lastAt));
+  TimeKeeper::formatUtc(last.when, tz, lastAt, sizeof(lastAt));
 
   const Scheduler::Next next = s_.scheduler.next();
   char nextAt[20] = "";
@@ -124,7 +117,8 @@ esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
 
   http::HttpJsonWriter json(req);
   json.beginObject();
-  json.string("csrf", s_.auth.csrfToken());
+  json.string("csrf", s_.auth.csrfToken(request.role));
+  json.string("role", access_rules::roleName(request.role));  // la web oculta a "user" todo menos Control
 
   json.beginObject("door");
   json.string("state", DoorController::stateName(s_.door.state()));
@@ -146,12 +140,13 @@ esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
   json.beginObject("clock");
   json.boolean("valid", now.valid);
   json.string("source", TimeKeeper::sourceName(s_.clock.source()));
+  json.string("rtc", TimeKeeper::rtcStateName(s_.clock.rtcState()));  // DS3231: absent | stopped | ok
   json.string("now", nowText);
   json.number("tz", tz);
   json.end();
 
   s_.io.writeStatus(json);      // "actuators", "inputs"
-  s_.system.writeStatus(json);  // "reset", "firmware"
+  if (admin) s_.system.writeStatus(json);  // "reset", "firmware", "user"
 
   json.beginObject("today");
   json.boolean("holiday", s_.scheduler.todayIsHoliday());
@@ -167,7 +162,7 @@ esp_err_t PanelApi::sendState(httpd_req_t *req, const CommandReport *report) {
   json.string("at", nextAt);
   json.end();
 
-  s_.wifi.writeStatus(json);  // "clients", "ap", "sta"
+  if (admin) s_.wifi.writeStatus(json);  // "clients", "ap", "sta"
 
   if (report != nullptr) {  // solo en la respuesta a una orden de la web
     json.beginArray("command");

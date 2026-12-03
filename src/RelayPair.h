@@ -5,52 +5,84 @@
 #include <mutex>
 
 #include "Actuator.h"
+#include "PulseSequencer.h"
 #include "SettingsStore.h"
+#include "TimeKeeper.h"
 
-// Actuador "par de relés": dos relés que trabajan juntos y SIEMPRE están en
-// estados opuestos (nunca los dos activados):
-//   Abrir  = relé 1 activado + relé 2 suelto
-//   Cerrar = relé 1 suelto   + relé 2 activado
-// El relé 2 no recibe órdenes propias: sigue al 1. Al ser un único actuador con
-// un único estado, es imposible que queden los dos en el mismo estado.
+// Actuador "par de salidas" por PULSOS (salida 1 = relé 1, salida 2 = relé 2):
+//   Abrir  = salida 1 encendida durante el tiempo de apertura y después apagada
+//   Cerrar = salida 2 encendida durante el tiempo de cierre y después apagada
+//   Reposo = las dos apagadas
+// Nunca las dos a la vez: lo garantiza PulseSequencer (un solo pulso; una
+// orden contraria corta el pulso y deja un tiempo muerto antes del otro).
 //
-// Cada relé tiene su nivel activo (muchos módulos se activan con BAJO). El
-// habilitado es del par (el del relé 1): deshabilitado = los dos sueltos.
-// Recuerda su último estado en NVS y lo restaura al arrancar.
+// Tipo de salida (Settings::pairOutput.kind, las dos iguales):
+//   Relé: encendido/apagado, con el "activo en BAJO" de cada relé.
+//   PWM:  LEDC a 10 bits (MOSFET, activo = ALTO), ciclo útil y rampa del pulso.
 //
-// Lo usan la web (tarea HTTPS) y loop(): todo bajo mutex.
+// Estado abierto/cerrado = la última orden aceptada (cambia al empezar el
+// pulso); se guarda en NVS y se restaura al arrancar SIN dar ningún pulso (el
+// motor no se mueve solo al encender). Deshabilitado: corta el pulso, las dos
+// apagadas; el estado se conserva (no se movió nada).
+//
+// Lo usan la web (tarea HTTPS) y loop(): todo bajo mutex. Los tiempos se toman
+// con millis() dentro del mutex para que sean siempre crecientes entre tareas.
 class RelayPair : public Actuator {
  public:
   static constexpr char kNvsNamespace[] = "relays";  // lo borra FactoryReset (All)
+  static constexpr uint8_t kPwmResolutionBits = 10;  // 40 kHz x 1024 < 80 MHz del LEDC
 
-  RelayPair(uint8_t relay1Pin, uint8_t relay2Pin, SettingsStore &settings);
+  struct Status {
+    OutputKind kind = OutputKind::Relay;
+    bool pwmReady = false;                              // PWM: LEDC asignado
+    ActuatorCommand active = ActuatorCommand::None;     // pulso en curso o en espera
+    bool deadTime = false;                              // esperando el tiempo muerto
+    uint32_t remainingMs = 0;
+    uint16_t level1 = 0;  // ‰ de la salida 1 (abrir)
+    uint16_t level2 = 0;  // ‰ de la salida 2 (cerrar)
+  };
 
-  // Lo antes posible tras cargar la configuración: fija las salidas en reposo
-  // y restaura el último estado (si está habilitado).
+  RelayPair(uint8_t relay1Pin, uint8_t relay2Pin, SettingsStore &settings, const TimeKeeper &clock);
+
+  // Lo antes posible tras cargar la configuración: salidas apagadas y estado guardado.
   void begin();
+  // Desde loop(): avanza el pulso (lo apaga al cumplirse el tiempo, rampa PWM).
+  void update();
   void open(const char *source) override;
   void close(const char *source) override;
-  DoorState state() const override;  // el del par = el del relé 1
+  DoorState state() const override;  // última orden aceptada
   bool ready() const override { return true; }
-  void applySettings() override;     // niveles activos y habilitado
+  void applySettings() override;     // tipo, tiempos, PWM, niveles activos y habilitado
 
-  bool relay1Energized() const;
+  bool relay1Energized() const;  // salida 1 encendida ahora (nivel > 0)
   bool relay2Energized() const;
+  Status status() const;
+  ActuatorAction lastAction() const;  // última orden aceptada: quién y cuándo
   uint8_t relay1Pin() const { return pin1_; }
   uint8_t relay2Pin() const { return pin2_; }
 
  private:
-  void set(bool open, const char *source);  // con mutex_ tomado
-  void writeOutputs();                      // con mutex_ tomado
+  void command(bool open, const char *source);        // con mutex_ tomado
+  void setupHardware(OutputKind kind, uint32_t hz);   // con mutex_ tomado: salidas apagadas
+  void writeLevels(const PulseSequencer::Levels &levels);  // con mutex_ tomado
+  uint32_t dutyFor(uint16_t level) const;
 
   const uint8_t pin1_;
   const uint8_t pin2_;
   SettingsStore &settings_;
+  const TimeKeeper &clock_;
 
   mutable std::mutex mutex_;
+  ActuatorAction last_{DoorState::Closed, nullptr, 0};
   Preferences prefs_;
-  bool open_ = false;     // estado del par (relé 1 activado)
-  bool enabled_ = false;  // deshabilitado: los dos sueltos
+  PulseSequencer sequencer_;
+  PulseSequencer::Levels levels_;  // lo que hay ahora en las salidas
+  PairOutputSettings output_;      // copia de la configuración (tiempos de cada pulso)
+  OutputKind hwKind_ = OutputKind::Relay;  // cómo están configurados los pines
+  uint32_t hwHz_ = 0;
+  bool pwmReady_ = false;
+  bool open_ = false;     // última orden aceptada: abrir
+  bool enabled_ = false;
   bool activeLow1_ = false;
   bool activeLow2_ = false;
 };

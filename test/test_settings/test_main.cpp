@@ -206,6 +206,214 @@ static void test_migrates_v4_blob() {
   TEST_ASSERT_NULL(normalizeSettings(s, 0));
 }
 
+static void test_migrates_v5_blob() {
+  using namespace settings_migration;
+  SettingsV5 old{};
+  old.servoRange = 180;
+  old.minPulseUs = 550;
+  old.maxPulseUs = 2450;
+  old.openAngle = 120;
+  old.closedAngle = 30;
+  old.scheduleEnabled = true;
+  old.openMinute = 7 * 60 + 30;
+  old.closeMinute = 21 * 60;
+  old.openDays = 0b0111110;   // L-V
+  old.closeDays = 0b1111111;  // todos los días
+  old.tzOffsetMin = -180;
+  old.holidayCount = 2;
+  old.holidays[0] = 20270101;
+  old.holidays[1] = 20271225;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Portón" : i == 1 ? "Motor" : "Freno");
+  old.actuators[1].enabled = true;
+  old.actuators[1].scheduled = true;
+  old.actuators[2].activeLow = true;
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "Barrera" : "Llave");
+  old.inputs[2].holidaysOnly = false;
+  old.inputs[2].bindings[1] = {1, 1};  // Llave -> par abrir, solo ALTO
+  old.closeSensorEnabled = true;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(5, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(180, s.servoRange);
+  TEST_ASSERT_EQUAL_UINT16(550, s.minPulseUs);
+  TEST_ASSERT_EQUAL_UINT16(2450, s.maxPulseUs);
+  TEST_ASSERT_EQUAL_UINT16(120, s.openAngle);
+  TEST_ASSERT_EQUAL_UINT16(30, s.closedAngle);
+  TEST_ASSERT_TRUE(s.scheduleEnabled);
+  TEST_ASSERT_EQUAL_UINT16(7 * 60 + 30, s.openMinute);
+  TEST_ASSERT_EQUAL_UINT16(21 * 60, s.closeMinute);
+  TEST_ASSERT_EQUAL_UINT8(0b0111110, s.openDays);  // v5 ya tenía días separados: sin cambios
+  TEST_ASSERT_EQUAL_UINT8(0b1111111, s.closeDays);
+  TEST_ASSERT_EQUAL_INT16(-180, s.tzOffsetMin);
+  TEST_ASSERT_EQUAL(2, s.holidayCount);
+  TEST_ASSERT_EQUAL_UINT32(20271225, s.holidays[1]);
+  TEST_ASSERT_EQUAL_STRING("Motor", s.actuators[1].name);
+  TEST_ASSERT_TRUE(s.actuators[1].enabled);
+  TEST_ASSERT_TRUE(s.actuators[1].scheduled);
+  TEST_ASSERT_TRUE(s.actuators[2].activeLow);
+  TEST_ASSERT_EQUAL_STRING("Llave", s.inputs[2].name);
+  TEST_ASSERT_FALSE(s.inputs[2].holidaysOnly);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Open, s.inputs[2].bindings[1].action);
+  TEST_ASSERT_EQUAL(InputMode::HighOnly, s.inputs[2].bindings[1].mode);
+  TEST_ASSERT_TRUE(s.closeSensorEnabled);
+  // Nuevo en v6: valores por defecto (relé, 5,0 s, mismo tiempo).
+  TEST_ASSERT_EQUAL(OutputKind::Relay, s.pairOutput.kind);
+  TEST_ASSERT_EQUAL_UINT16(50, s.pairOutput.openTenths);
+  TEST_ASSERT_TRUE(s.pairOutput.sameTime);
+  TEST_ASSERT_EQUAL_UINT32(20000, s.pairOutput.pwmFrequencyHz);
+  TEST_ASSERT_EQUAL_UINT8(100, s.pairOutput.pwmDutyPercent);
+  TEST_ASSERT_EQUAL_UINT16(0, s.pairOutput.pwmRampMs);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v6_blob() {
+  using namespace settings_migration;
+  SettingsV6 old{};
+  old.servoRange = 90;
+  old.minPulseUs = 1000;
+  old.maxPulseUs = 2000;
+  old.openAngle = 80;
+  old.closedAngle = 10;
+  old.openMinute = 9 * 60;
+  old.closeMinute = 18 * 60;
+  old.openDays = 0b0011110;
+  old.closeDays = 0b1000001;
+  old.tzOffsetMin = 120;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Portón" : i == 1 ? "Motor" : "Freno");
+  old.actuators[1].enabled = true;
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "Barrera" : "Llave");
+  old.inputs[1].bindings[1] = {2, 0};  // Barrera -> par cerrar, con vuelta
+  old.pairOutput.pwmFrequencyHz = 1000;
+  old.pairOutput.openTenths = 123;
+  old.pairOutput.closeTenths = 45;
+  old.pairOutput.pwmRampMs = 200;
+  old.pairOutput.kind = 1;  // PWM
+  old.pairOutput.sameTime = false;
+  old.pairOutput.pwmDutyPercent = 60;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(6, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(80, s.openAngle);
+  TEST_ASSERT_EQUAL_UINT8(0b0011110, s.openDays);
+  TEST_ASSERT_EQUAL_UINT8(0b1000001, s.closeDays);
+  TEST_ASSERT_EQUAL_INT16(120, s.tzOffsetMin);
+  TEST_ASSERT_EQUAL_STRING("Motor", s.actuators[1].name);
+  TEST_ASSERT_TRUE(s.actuators[1].enabled);
+  TEST_ASSERT_EQUAL_STRING("Barrera", s.inputs[1].name);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[1].bindings[1].action);
+  TEST_ASSERT_EQUAL(OutputKind::Pwm, s.pairOutput.kind);
+  TEST_ASSERT_EQUAL_UINT32(1000, s.pairOutput.pwmFrequencyHz);
+  TEST_ASSERT_EQUAL_UINT16(123, s.pairOutput.openTenths);
+  TEST_ASSERT_EQUAL_UINT16(45, s.pairOutput.closeTenths);
+  TEST_ASSERT_EQUAL_UINT16(200, s.pairOutput.pwmRampMs);
+  TEST_ASSERT_FALSE(s.pairOutput.sameTime);
+  TEST_ASSERT_EQUAL_UINT8(60, s.pairOutput.pwmDutyPercent);
+  // Nuevo en v7: todas las entradas quedan habilitadas (como funcionaban antes).
+  for (const InputSettings &in : s.inputs) TEST_ASSERT_TRUE(in.enabled);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v7_blob() {
+  using namespace settings_migration;
+  SettingsV7 old{};
+  old.servoRange = 180;
+  old.minPulseUs = 500;
+  old.maxPulseUs = 2500;
+  old.openAngle = 170;
+  old.closedAngle = 5;
+  old.openMinute = 7 * 60;
+  old.closeMinute = 22 * 60;
+  old.openDays = 0b0111110;
+  old.closeDays = 0b1111111;
+  old.tzOffsetMin = -180;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Portón" : i == 1 ? "Motor" : "Freno");
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "Barrera" : "Llave");
+  old.inputs[0].bindings[0] = {2, 0};  // Alarma -> servo cerrar, con vuelta
+  old.inputs[0].enabled = true;
+  old.inputs[1].enabled = false;       // Barrera deshabilitada
+  old.inputs[2].enabled = true;
+  old.pairOutput.pwmFrequencyHz = 20000;
+  old.pairOutput.openTenths = 80;
+  old.pairOutput.closeTenths = 80;
+  old.pairOutput.sameTime = true;
+  old.pairOutput.pwmDutyPercent = 100;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(7, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(170, s.openAngle);
+  TEST_ASSERT_EQUAL_UINT8(0b1111111, s.closeDays);
+  TEST_ASSERT_EQUAL_STRING("Alarma", s.inputs[0].name);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[0].action);
+  TEST_ASSERT_TRUE(s.inputs[0].enabled);
+  TEST_ASSERT_FALSE(s.inputs[1].enabled);  // se conserva lo deshabilitado
+  TEST_ASSERT_TRUE(s.inputs[2].enabled);
+  TEST_ASSERT_EQUAL_UINT16(80, s.pairOutput.openTenths);
+  // Nuevo en v8: todas activas en ALTO (como funcionaban antes).
+  for (const InputSettings &in : s.inputs) TEST_ASSERT_FALSE(in.activeLow);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_pair_output_validation() {
+  Settings s;
+  s.pairOutput.openTenths = 0;  // menos de 0,1 s
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s = Settings{};
+  s.pairOutput.closeTenths = 6001;  // más de 600,0 s (aunque se use el mismo tiempo)
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s = Settings{};
+  s.pairOutput.openTenths = 1;
+  s.pairOutput.closeTenths = 6000;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));  // límites incluidos
+  s = Settings{};
+  s.pairOutput.kind = static_cast<OutputKind>(2);
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+
+  // En modo relé los parámetros PWM no se comprueban.
+  s = Settings{};
+  s.pairOutput.pwmFrequencyHz = 5;
+  s.pairOutput.pwmDutyPercent = 0;
+  s.pairOutput.pwmRampMs = 60000;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+
+  // En modo PWM sí.
+  s = Settings{};
+  s.pairOutput.kind = OutputKind::Pwm;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));  // valores por defecto válidos
+  s.pairOutput.pwmFrequencyHz = 99;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmFrequencyHz = 40001;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmFrequencyHz = 40000;
+  s.pairOutput.pwmDutyPercent = 0;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmDutyPercent = 101;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmDutyPercent = 1;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+
+  // Rampa: subida + bajada deben caber en el pulso más corto.
+  s = Settings{};
+  s.pairOutput.kind = OutputKind::Pwm;
+  s.pairOutput.sameTime = false;
+  s.pairOutput.openTenths = 100;  // 10 s
+  s.pairOutput.closeTenths = 20;  // 2 s
+  s.pairOutput.pwmRampMs = 1000;  // 2 x 1 s = 2 s: cabe justo en el cierre
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmRampMs = 1001;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.sameTime = true;   // ahora el cierre también dura 10 s
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.pairOutput.pwmRampMs = 10001;  // máximo absoluto
+  s.pairOutput.openTenths = 6000;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+}
+
 static void test_migration_keeps_holidays_only_alarm() {
   settings_migration::SettingsV2 old{};
   old.servoRange = 360;
@@ -262,6 +470,10 @@ int main() {
   RUN_TEST(test_migrates_v2_blob);
   RUN_TEST(test_migrates_v3_blob);
   RUN_TEST(test_migrates_v4_blob);
+  RUN_TEST(test_migrates_v5_blob);
+  RUN_TEST(test_migrates_v6_blob);
+  RUN_TEST(test_migrates_v7_blob);
+  RUN_TEST(test_pair_output_validation);
   RUN_TEST(test_migration_keeps_holidays_only_alarm);
   RUN_TEST(test_io_names_and_bindings);
   RUN_TEST(test_rejects_unknown_or_truncated_blobs);
