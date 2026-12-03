@@ -33,6 +33,16 @@ void clearNamespace(const char *ns) {
 }
 }  // namespace
 
+FactoryReset::Stage FactoryReset::stage(uint32_t nowMs) const {
+  const uint8_t requested = requested_.load();
+  if (requested == static_cast<uint8_t>(Scope::All)) return Stage::AllReady;
+  if (requested == static_cast<uint8_t>(Scope::Wifi)) return Stage::WifiReady;
+  if (!holding_) return Stage::Idle;
+  const uint32_t heldMs = nowMs - lowSinceMs_;
+  if (heldMs >= allHoldMs_) return Stage::AllReady;
+  return heldMs >= wifiHoldMs_ ? Stage::WifiReady : Stage::Holding;
+}
+
 const char *FactoryReset::scopeName(Scope scope) {
   switch (scope) {
     case Scope::Wifi: return "solo Wi-Fi";

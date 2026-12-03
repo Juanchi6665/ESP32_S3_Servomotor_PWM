@@ -42,7 +42,7 @@
 //   TimeKeeper       hora por NTP (Internet), desde el navegador o del DS3231 (por ese orden).
 //   InputManager     3 entradas digitales -> órdenes a los actuadores asociados.
 //   FactoryReset     valores de fábrica por pin o desde la web.
-//   StatusLed        LED RGB de la placa: estado del AP y de la red Wi-Fi.
+//   StatusLed        LED RGB de la placa: alarma, apertura y puerta (LedRules), botón de fábrica.
 //   Scheduler        aplica el horario a los actuadores que lo tienen activado.
 //   WifiSupervisor   punto de acceso Wi-Fi propio (WPA2/WPA3) con reintentos.
 //   StationManager   escaneo y conexión opcional a otra red (elegida desde la web).
@@ -64,10 +64,7 @@ class App {
     uint8_t factoryResetPin;
     uint32_t factoryResetWifiHoldMs;  // soltar entre este tiempo y el siguiente = solo Wi-Fi
     uint32_t factoryResetAllHoldMs;   // mantener hasta aquí = todo
-    uint8_t statusLedPin;
-    uint8_t statusLedBrightnessPct;
-    StatusLed::Color ledApOn;   // color con el AP encendido
-    StatusLed::Color ledApOff;  // color con el AP apagado
+    uint8_t statusLedPin;  // brillo y modo noche: en Settings (web)
     WifiSupervisor::Config wifi;
     WebAuth::Credentials admin;
     SecureWebServer::TlsMaterial tls;
@@ -80,9 +77,12 @@ class App {
 
  private:
   static constexpr uint32_t kHeartbeatMs = 60000;
+  // El LED se decide cada 100 ms (copiar Settings en cada vuelta de loop() sería
+  // caro); el parpadeo lo temporiza StatusLed en cada vuelta.
+  static constexpr uint32_t kLedEvalMs = 100;
 
-  bool stationConnected() const;
   void updateStatusLed(uint32_t nowMs);
+  led_rules::Inputs ledInputs(uint32_t nowMs, const Settings &cfg) const;
   void printHeartbeat(uint32_t nowMs);
   void printSummary();
   void serviceConsole();
@@ -117,5 +117,10 @@ class App {
   PanelApi panelApi_;
 
   uint32_t lastHeartbeatMs_ = 0;
+  // LED (solo loop()).
+  uint32_t ledBootMs_ = 0;  // inicio de la prueba de colores
+  uint32_t lastLedEvalMs_ = 0;
+  bool ledEvaluated_ = false;
+  led_rules::Output led_{led_rules::Color::Off, led_rules::Pattern::Solid, ""};
   bool consoleWasConnected_ = false;
 };

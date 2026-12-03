@@ -18,9 +18,10 @@
   const SOURCES = { web: 'la web', horario: 'el horario', arranque: 'el arranque' };
   const ACTION_LABELS = [['none', 'Nada'], ['open', 'Abrir'], ['close', 'Cerrar']];
   const MODE_LABELS = [['return', 'Con vuelta'], ['high', 'Solo al activarse']];
-  // Nivel activo de una entrada: qué nivel del pin significa "activa" (p. ej. alarma puesta).
-  const LEVEL_LABELS = [['high', 'Activa con el pin en ALTO (BAJO = desactivada)'],
-    ['low', 'Activa con el pin en BAJO (BAJO = activada)']];
+  // Nivel activo de una entrada: qué significa el pin en BAJO (a GND) para la alarma.
+  const LEVEL_LABELS = [['high', 'Desactivada con valor BAJO'], ['low', 'Activada con valor BAJO']];
+  // Polaridad del sensor de cierre: qué significa su pin en BAJO.
+  const SENSOR_LABELS = [['closed', 'Puerta cerrada con valor BAJO'], ['open', 'Puerta abierta con valor BAJO']];
   const STATE_LABELS = { open: 'ABIERTO', closed: 'CERRADO', manual: 'MANUAL' };
   const CLOCK_SOURCES = { ntp: 'Internet (NTP)', browser: 'tu dispositivo', rtc: 'el reloj DS3231',
     retained: 'memoria interna', none: 'sin fuente' };
@@ -314,11 +315,15 @@
 
   const seconds = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
 
-  // Pulso en curso: "Abriendo… 3,2 s", "Cerrar tras el tiempo muerto…" o nada.
+  // Pulso en curso: "Abriendo… 3,2 s", "Cerrando… 1,0 s · después abrirá",
+  // "Cerrar tras el tiempo muerto…" o nada.
   function pulseText(pulse) {
     if (!pulse || pulse.active === 'none') return '';
     if (pulse.deadTime) return (pulse.active === 'open' ? 'Abrir' : 'Cerrar') + ' tras el tiempo muerto…';
-    return (pulse.active === 'open' ? 'Abriendo… ' : 'Cerrando… ') + seconds(pulse.remainingMs);
+    const now = (pulse.active === 'open' ? 'Abriendo… ' : 'Cerrando… ') + seconds(pulse.remainingMs);
+    if (pulse.queued === 'open') return now + ' · después abrirá';
+    if (pulse.queued === 'close') return now + ' · después cerrará';
+    return now;
   }
 
   // Los relés trabajan en par por pulsos: una sola tarjeta con los botones del
@@ -389,7 +394,7 @@
   function renderInputs(allInputs, sensor) {
     $('sensorList').hidden = !sensor.enabled;
     $('sensorText').textContent = 'Sensor de cierre · GPIO' + sensor.pin;
-    $('sensorTag').textContent = sensor.active ? 'ACTIVADO' : 'no activado';
+    $('sensorTag').textContent = sensor.active ? 'PUERTA CERRADA' : 'puerta abierta';
     $('sensorTag').className = 'tag' + (sensor.active ? '' : ' off');
 
     const inputs = allInputs.filter((input) => input.enabled);
@@ -422,8 +427,8 @@
     const banner = $('pendingBanner');
     banner.hidden = waiting.length === 0;
     if (waiting.length) {
-      banner.textContent = 'Cierre pendiente de ' + waiting.join(' y ') + ': se hará en cuanto se active el sensor de cierre (GPIO' +
-        sensor.pin + '). Una orden de abrir lo cancela.';
+      banner.textContent = 'Cierre pendiente de ' + waiting.join(' y ') + ': se hará en cuanto el sensor de cierre (GPIO' +
+        sensor.pin + ') detecte la puerta cerrada. Una orden de abrir lo cancela.';
     }
   }
 
@@ -479,13 +484,22 @@
 
   function renderIo(io) {
     ioCfg = io;
-    ioUi = { actuators: [], inputs: [], sensor: null };
+    ioUi = { actuators: [], inputs: [], sensor: null, sensorLevel: null };
 
     const sensorBox = $('ioSensor');
     sensorBox.replaceChildren();
-    const sensor = checkbox('Sensor de cierre habilitado (GPIO' + io.sensorPin + ', activado = BAJO)', io.sensorEnabled);
-    sensorBox.append(sensor.label);
+    const sensor = checkbox('Sensor de cierre habilitado (GPIO' + io.sensorPin + ')', io.sensorEnabled);
+    const levelWrap = document.createElement('div');
+    levelWrap.className = 'field';
+    const levelLabel = document.createElement('label');
+    levelLabel.htmlFor = 'ioSensorLevel';
+    levelLabel.textContent = 'Polaridad';
+    const level = select(SENSOR_LABELS, io.sensorOpenLow ? 'open' : 'closed', 'Polaridad del sensor de cierre');
+    level.id = 'ioSensorLevel';
+    levelWrap.append(levelLabel, level);
+    sensorBox.append(sensor.label, levelWrap);
     ioUi.sensor = sensor.input;
+    ioUi.sensorLevel = level;
 
     const titles = { servo: 'Servo', relay1: 'Relé 1', relay2: 'Relé 2' };
     const acts = $('ioActuators');
@@ -565,6 +579,7 @@
     $('poHz').value = String(p.hz);
     $('poDuty').value = String(p.duty);
     $('poRamp').value = String(p.ramp);
+    $('poMode').value = p.mode;
     updatePairForm();
   }
 
@@ -611,7 +626,7 @@
       return 'La rampa (subida + bajada = ' + seconds(2 * ramp) + ') no cabe en el pulso más corto';
     }
     return { pkind: kind, popen: String(open), pclose: String(close), psame: same ? '1' : '0',
-      phz: String(hz), pduty: String(duty), pramp: String(ramp) };
+      phz: String(hz), pduty: String(duty), pramp: String(ramp), pmode: $('poMode').value };
   }
 
   // Bytes en UTF-8 (el ESP32 admite 24 bytes por nombre; «ñ» o «é» ocupan 2).
@@ -620,7 +635,7 @@
   async function saveIo() {
     if (!ioUi) return setMsg('ioMsg', 'Todavía cargando la configuración, prueba en un momento', true);
     const flag = (input) => (input && input.checked ? '1' : '0');
-    const params = { sensorEnabled: flag(ioUi.sensor) };
+    const params = { sensorEnabled: flag(ioUi.sensor), sensorOpenLow: ioUi.sensorLevel.value === 'open' ? '1' : '0' };
     const names = [...ioUi.actuators.map((a) => a.name), ...ioUi.inputs.map((i) => i.name)];
     for (const n of names) {
       n.value = n.value.trim();
@@ -675,7 +690,7 @@
       const who = relays ? 'Los relés' : '«' + r.name + '»';
       if (r.result === 'already_open') texts.push(who + (relays ? ' ya están abiertos' : ' ya está abierto'));
       else if (r.result === 'already_closed') texts.push(who + (relays ? ' ya están cerrados' : ' ya está cerrado'));
-      else if (r.result === 'pending') texts.push(who + ': cierre pendiente hasta que se active el sensor de cierre');
+      else if (r.result === 'pending') texts.push(who + ': cierre pendiente hasta que el sensor detecte la puerta cerrada');
       else if (r.result === 'disabled') texts.push(who + (relays ? ' están deshabilitados' : ' está deshabilitado'));
     }
     if (texts.length) showInfo(texts.join('. ') + '.');
@@ -803,6 +818,39 @@
     renderHolidays();
     $('aOpen').value = String(c.open);
     $('aClosed').value = String(c.closed);
+    renderLed(c.led);
+  }
+
+  // ------------------------------------------------------------ LED ---
+  function renderLed(led) {
+    if (!led) return;
+    $('ledBright').value = String(led.brightness);
+    $('ledBrightValue').textContent = led.brightness + '%';
+    $('ledNight').checked = led.nightOff;
+    $('ledFrom').value = led.nightFrom;
+    $('ledTo').value = led.nightTo;
+    updateLedForm();
+  }
+
+  function updateLedForm() {
+    $('ledFrom').disabled = !$('ledNight').checked;
+    $('ledTo').disabled = !$('ledNight').checked;
+  }
+
+  async function saveLed() {
+    const from = $('ledFrom').value;
+    const to = $('ledTo').value;
+    if (!from || !to) return setMsg('ledMsg', 'Elige las horas del modo noche', true);
+    if ($('ledNight').checked && from === to) return setMsg('ledMsg', 'Las horas «desde» y «hasta» deben ser distintas', true);
+    setMsg('ledMsg', 'Guardando…', false);
+    try {
+      renderSettings(await post('/api/led', {
+        brightness: $('ledBright').value, nightOff: $('ledNight').checked ? '1' : '0', nightFrom: from, nightTo: to,
+      }));
+      setMsg('ledMsg', 'Guardado ✓', false);
+    } catch (err) {
+      setMsg('ledMsg', 'No se pudo guardar: ' + err.message, true);
+    }
   }
 
   // El servidor recibe siempre la configuración completa.
@@ -1131,6 +1179,9 @@
   $('aOpenUse').addEventListener('click', () => { if (state) $('aOpen').value = String(state.door.current); });
   $('aClosedUse').addEventListener('click', () => { if (state) $('aClosed').value = String(state.door.current); });
   $('syncTime').addEventListener('click', () => syncTime(true));
+  $('ledBright').addEventListener('input', () => { $('ledBrightValue').textContent = $('ledBright').value + '%'; });
+  $('ledNight').addEventListener('change', updateLedForm);
+  $('saveLed').addEventListener('click', saveLed);
   $('uSave').addEventListener('click', () => saveUser('set'));
   $('uDisable').addEventListener('click', () => saveUser('disable'));
   $('rWifiBtn').addEventListener('click', () => factoryReset('wifi'));

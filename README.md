@@ -1,10 +1,12 @@
 # ServoGate: control de apertura con servo (ESP32-S3)
 
+> **¿Vas a usar el equipo, no a programarlo?** Lee el [manual de usuario](docs/MANUAL.md).
+
 Firmware para la placa **ESP32-S3 HW-678** (clon de la DevKitC-1, módulo N16R8) que abre y
 cierra un servo **posicional de 45°, 90°, 180° o 360°** (GPIO14) y un **par de salidas por
 pulsos** (GPIO17 abre, GPIO18 cierra; relés o MOSFET con PWM), desde una web HTTPS protegida con contraseña,
 con horario automático, fechas anuladas, **3 entradas digitales** configurables (GPIO4, 6 y 7)
-y un **sensor de cierre** (GPIO5): con él habilitado, solo se cierra con el sensor activado.
+y un **sensor de cierre** (GPIO5): con él habilitado, solo se cierra con la puerta cerrada.
 Cada actuador y cada entrada tiene un nombre editable.
 
 El ESP32 crea **su propia red Wi-Fi** (punto de acceso): te conectas a ella y abres
@@ -42,17 +44,19 @@ Pestañas (las de Admin):
 - **Horario:** activar/desactivar, hora de apertura y de cierre, **días de apertura** y
   **días de cierre** por separado (botones «Todos» y «L–V»), y **fechas anuladas**. Indica
   sobre qué actuadores actúa.
-- **E/S:** **sensor de cierre** habilitado o no; nombre de cada actuador y de cada entrada;
+- **E/S:** **sensor de cierre** habilitado o no y su **polaridad** (*Puerta cerrada con valor
+  BAJO* o *Puerta abierta con valor BAJO*); nombre de cada actuador y de cada entrada;
   si el servo y el par de relés están **habilitados** y si los controla el **horario**; si
   cada relé es **activo en BAJO**; las **salidas del par**: tipo (*relé* o *PWM para
   MOSFET*), tiempo de apertura y de cierre (0,1–600 s, o el mismo para los dos) y, en PWM,
   frecuencia, ciclo útil y rampa; y, para cada entrada, si está **habilitada**, su **nivel
-  activo** (activa con el pin en ALTO o en BAJO), qué hace con el servo y con los relés
+  activo** (*Desactivada con valor BAJO* o *Activada con valor BAJO*), qué hace con el servo y con los relés
   (*Nada / Abrir / Cerrar* y *con vuelta / solo al activarse*) y si actúa **solo en fechas
   anuladas**.
 - **Ajustes:** **tipo de servo** (45°, 90°, 180° o 360°), ángulos de *abierto* y *cerrado*
   (con "Usar actual" para tomarlos de la posición manual), calibración avanzada de
-  pulsos, reloj, conexión a otra red Wi-Fi, contraseña del usuario «Usuario»,
+  pulsos, **LED de estado** (brillo y apagado de noche), reloj, conexión a otra red Wi-Fi,
+  contraseña del usuario «Usuario»,
   actualizar firmware y valores de fábrica.
 
 ### Tipo de servo y calibración
@@ -79,17 +83,17 @@ zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido
 | **Fecha anulada**, hora de apertura | **No abre** (solo con los botones o con una entrada) |
 | Fecha anulada, hora de cierre | Cierra igualmente |
 | Horario | Solo actúa sobre los actuadores **habilitados** con «lo controla el horario» |
-| Entrada se **activa** (pasa a su nivel activo: ALTO, o BAJO si es «activa en BAJO») | Cada actuador asociado hace su acción (Abrir o Cerrar) |
+| Entrada se **activa** (pin en ALTO; o en BAJO si es «Activada con valor BAJO») | Cada actuador asociado hace su acción (Abrir o Cerrar) |
 | Entrada se **desactiva** | *Con vuelta:* la acción contraria. *Solo al activarse:* nada |
 | Entrada con «solo en fechas anuladas» en un día normal (o sin hora) | Nada |
 | Entrada **deshabilitada** | Nada (ignora sus cambios) y no se muestra en Control |
 | Actuador **deshabilitado** | Ignora horario, entradas y botones. Par deshabilitado: corta el pulso y deja las dos salidas apagadas |
-| **Cerrar** con el sensor de cierre habilitado y **no activado** | No se cierra: queda **pendiente** (aviso en la web y en el monitor) y se cierra solo en cuanto el sensor se activa |
+| **Cerrar** con el sensor de cierre habilitado y la **puerta abierta** | No se cierra: queda **pendiente** (aviso en la web y en el monitor) y se cierra solo en cuanto el sensor detecta la puerta cerrada |
 | Orden de **abrir** con un cierre pendiente | Abre y cancela el cierre pendiente |
 | **Cerrar** algo que ya está cerrado (o **abrir** algo ya abierto) | No hace nada y la web avisa «ya está cerrado» / «ya está abierto». Un cierre de algo ya cerrado nunca queda pendiente, aunque el sensor no esté activado |
 | Sensor de cierre **deshabilitado** | Se cierra sin condición |
 | Relés: **abrir** / **cerrar** | Abrir = pulso en el relé 1 durante el tiempo de apertura. Cerrar = pulso en el relé 2 durante el tiempo de cierre. En reposo, los dos apagados; nunca los dos encendidos |
-| Orden contraria durante un pulso | Corta el pulso, deja 0,2 s las dos salidas apagadas y da el pulso nuevo |
+| Orden contraria durante un pulso (p. ej. abrir mientras cierra) | Según *E/S → Orden contraria*: **Esperar** (de fábrica) = termina el pulso y después hace la orden entera; **Volver lo recorrido** = corta y vuelve el mismo tiempo que llevaba moviéndose; **Pulso completo** = corta y da el pulso entero. Siempre con 0,2 s de las dos salidas apagadas entre una y otra |
 | ESP32 apagado a la hora programada | Esa acción se pierde (no se "recupera" al encender) |
 | Corte de luz | Al volver, el servo vuelve a su último estado; el par recuerda si estaba abierto o cerrado pero **no** da ningún pulso (un pulso o un cierre pendiente se pierden) |
 | Sin hora | No se aplica el horario; los botones y las entradas sin «solo en fechas anuladas» sí funcionan |
@@ -97,17 +101,18 @@ zumba o fuerza contra el tope, redúcelo. Al pasar a un servo de menor recorrido
 Las entradas actúan **solo cuando cambian de nivel**, no de forma continua: así los
 botones de la web siguen funcionando aunque una entrada se quede en ALTO o en BAJO.
 
-**La antigua alarma** es la *Entrada 1* (GPIO4), asociada al servo con *Cerrar, con
-vuelta*: alarma puesta cierra y alarma quitada abre, solo en fechas anuladas (salvo que
-quites esa opción). Al actualizar desde una versión anterior se configura así
-automáticamente. Con **Nivel activo** eliges qué significa el pin:
+**La alarma** es la *Entrada 1* (GPIO4). De fábrica está asociada al servo y a los relés
+con *Cerrar, con vuelta*: **alarma puesta = cerrar, alarma quitada = abrir**, solo en
+fechas anuladas (salvo que quites esa opción). Si en *Relés* eliges *Solo al activarse*,
+al quitar la alarma los relés **no** se abren. (Al actualizar desde una versión anterior
+se conserva lo que tenías guardado.) Con **Nivel activo** eliges qué significa el pin:
 
 | Nivel activo | Pin en ALTO (o cable cortado) | Pin en BAJO (a GND) |
 |--------------|-------------------------------|---------------------|
-| *Activa en ALTO* (por defecto) | Alarma **activa** | Alarma desactivada |
-| *Activa en BAJO* | Alarma desactivada | Alarma **activa** |
+| *Desactivada con valor BAJO* (por defecto) | Alarma **puesta** | Alarma quitada |
+| *Activada con valor BAJO* | Alarma quitada | Alarma **puesta** |
 
-Ojo: con *activa en BAJO*, un cable cortado se lee como «alarma desactivada».
+Ojo: con *Activada con valor BAJO*, un cable cortado se lee como «alarma quitada».
 
 ## La hora
 
@@ -137,7 +142,7 @@ conectado a la red podría adelantarla para provocar una apertura).
 | Servo: + (rojo) | Fuente externa 5–6 V (**no** el pin 3V3 del ESP32) |
 | Servo: − (marrón/negro) | GND de la fuente **y** GND del ESP32 (masa común) |
 | Entradas 1, 2 y 3 | GPIO4, GPIO6 y GPIO7 (J1 pines 4, 6 y 7, ver abajo) y GND |
-| Sensor de cierre | GPIO5 (J1 pin 5) y GND: activado = contacto cerrado a GND |
+| Sensor de cierre | GPIO5 (J1 pin 5) y GND: de fábrica, contacto a GND = puerta cerrada (se puede invertir en *E/S*) |
 | Salida 1 (abrir) y salida 2 (cerrar): IN del módulo de relé o driver/gate del MOSFET | GPIO17 y GPIO18 (J1 pines 10–11, ver abajo); GND común |
 | Reloj DS3231 (opcional): SDA, SCL | GPIO8 (J1 pin 12) y GPIO9 (J1 pin 15); VCC a **3,3 V** y GND |
 | Botón de valores de fábrica | GPIO13 (J1 pin 19) y GND (pulsador normalmente abierto) |
@@ -148,14 +153,36 @@ los pines que no se deben usar y los criterios de esta asignación están en
 [docs/PINOUT.md](docs/PINOUT.md): **consúltalo antes de cambiar un pin**. Si asignas un pin
 no recomendado o repetido, la compilación falla.
 
-**LED de estado del Wi-Fi** (al 5 % de brillo, `kStatusLedBrightnessPct`):
+**LED de estado** (brillo de fábrica 5 %; brillo y apagado de noche en *Ajustes → LED*).
+Combina la **alarma** (Entrada 1), la **apertura** (el par de relés; si está deshabilitado,
+el servo) y la **puerta** (sensor de cierre, según su polaridad):
 
-| Color | Significado |
-|-------|-------------|
-| Turquesa parpadeando lento | Red propia «Servo» encendida, nadie conectado |
-| Turquesa fijo | Red «Servo» encendida, algún dispositivo conectado |
-| Verde parpadeando lento | Red «Servo» apagada y sin conexión a la otra red (se reactivará sola a los 30 s) |
-| Verde fijo | Red «Servo» apagada, conectado a la otra red Wi-Fi |
+| Alarma | Apertura | Puerta | LED | Significado |
+|--------|----------|--------|-----|-------------|
+| No | Abierto | Abierta | Verde fijo | Abierto, normal |
+| No | Abierto | Cerrada | Verde parpadeando | Se abrió, pero la puerta aún no se movió |
+| No | Cerrado | Cerrada | Blanco tenue | Cerrado, en reposo |
+| No | Cerrado | Abierta | Ámbar parpadeando | Puerta abierta sin orden (no cerró o la abrieron a mano) |
+| Sí | Cerrado | Cerrada | Azul fijo | Todo seguro con la alarma puesta |
+| Sí | Abierto | Cerrada | Magenta fijo | Alarma puesta y orden de abrir |
+| Sí | Abierto | Abierta | Rojo fijo | Abierto con la alarma puesta |
+| Sí | Cerrado | Abierta | **Rojo parpadeo rápido** | **Posible intrusión**: puerta abierta sin orden con alarma |
+
+Con el sensor de cierre **deshabilitado** no se mira la puerta: sin alarma, verde
+(abierto) o blanco tenue (cerrado); con alarma, magenta (abierto) o azul (cerrado).
+
+Además, por orden de prioridad:
+
+| LED | Cuándo |
+|-----|--------|
+| Rojo, verde y azul (0,3 s cada uno) | Prueba del LED al arrancar |
+| Amarillo parpadeando → amarillo fijo → rojo fijo | Botón de valores de fábrica: < 5 s / soltar ahora = solo Wi-Fi / 10 s = todo |
+| Apagado | Modo noche (si está activado y hay hora); la señal del botón sí se ve |
+| Ámbar fijo | Cierre pendiente: esperando a que el sensor detecte la puerta cerrada |
+| El color de la tabla, parpadeo rápido | Los relés están dando un pulso (o el servo se mueve) |
+
+El LED ya **no** indica el Wi-Fi: su estado está en *Ajustes* y en el monitor serie. El
+monitor serie también dice qué muestra el LED (`[led] azul fijo: alarma puesta, todo cerrado`).
 
 Si el LED no se enciende, cambia `kStatusLedPin` a 38 en `src/main.cpp`. Si los colores
 salen cambiados (p. ej. rojo en vez de verde), el LED usa otro orden de color.
@@ -168,23 +195,40 @@ adecuada.
 
 **Entradas digitales (GPIO4, 6, 7) y sensor de cierre (GPIO5):** tienen la resistencia *pull-up* interna activada.
 - Sin nada conectado o con el cable cortado, la entrada está en **ALTO**. Con el nivel
-  activo por defecto (*activa en ALTO*) eso cuenta como **activada**: asóciale la acción
-  segura (p. ej. *Cerrar*, como la antigua alarma). Si eliges *activa en BAJO*, el cable
+  activo por defecto (*Desactivada con valor BAJO*) eso cuenta como **activada**: asóciale la acción
+  segura (p. ej. *Cerrar*, como la alarma). Si eliges *Activada con valor BAJO*, el cable
   cortado cuenta como **desactivada**.
 - **Máximo 3,3 V.** Si la señal es de 12 V (p. ej. una central de alarma), usa un
   **optoacoplador** (p. ej. PC817) o un **relé** cuyo contacto lleve el pin a GND. Nunca
   conectes 12 V directamente al ESP32.
 - Antirrebote de 100 ms: un nivel debe mantenerse ese tiempo para contar.
-- **Sensor de cierre:** *activado* = GPIO5 a GND. Con el cable cortado se lee ALTO = no
-  activado, así que **no se cierra** (falla hacia lo seguro). Viene **deshabilitado**:
-  habilítalo en *E/S* cuando esté cableado.
+- **Sensor de cierre:** en *E/S → Polaridad* eliges qué significa GPIO5 a GND:
+
+  | Polaridad | Pin en BAJO (a GND) | Pin en ALTO (o cable cortado) |
+  |-----------|---------------------|-------------------------------|
+  | *Puerta cerrada con valor BAJO* (por defecto) | Puerta **cerrada** | Puerta abierta: **no se cierra** (falla hacia lo seguro) |
+  | *Puerta abierta con valor BAJO* | Puerta abierta | Puerta **cerrada**: ojo, un cable cortado **no** bloquea el cierre |
+
+  Viene **deshabilitado**: habilítalo en *E/S* cuando esté cableado.
 
 **Par de salidas (GPIO17 y GPIO18):** trabajan **por pulsos**: *Abrir* = la salida 1 se
 enciende durante el **tiempo de apertura** y se apaga sola; *Cerrar* = la salida 2 se
 enciende durante el **tiempo de cierre**. En reposo las dos están apagadas y nunca se
-encienden a la vez: una orden contraria corta el pulso y espera 0,2 s antes del otro.
-Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso. El relé 2 no
-tiene órdenes propias. El tipo de salida se elige en *E/S* para las dos:
+encienden a la vez: entre una y la otra pasan al menos 0,2 s con las dos apagadas.
+Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso. Qué pasa si
+llega la orden contraria **durante** un pulso se elige en *E/S* (*Orden contraria*):
+- **Esperar a que termine** (de fábrica): la orden se guarda (en Control se ve
+  «Cerrando… · después abrirá») y se hace entera cuando acaba el pulso en curso. Volver a
+  pedir lo que estaba haciendo anula la orden guardada.
+- **Volver solo lo recorrido:** se corta y el pulso nuevo dura lo que el motor llevaba
+  moviéndose (cerraba desde hace 2 s → abre 2 s), para que el recorrido no se descuadre.
+  Con varios cambios seguidos se lleva la cuenta: el pulso siempre lleva al extremo
+  pedido. Es una estimación por tiempo (no hay sensor de posición): si el motor va más
+  rápido en un sentido que en el otro, no será exacto.
+- **Cortar y pulso completo:** se corta y la orden nueva dura su tiempo entero (como
+  funcionaba antes).
+
+El relé 2 no tiene órdenes propias. El tipo de salida se elige en *E/S* para las dos:
 - **Relé:** usa un **módulo de relé** (con transistor y diodo), nunca la bobina directamente
   en el pin. Muchos módulos se activan con nivel **BAJO**: márcalo en *E/S* («Módulo activo
   en BAJO»).
@@ -219,8 +263,9 @@ Dos niveles; ambos reinician el ESP32:
 | **Todo** | Además: tipo de servo, ángulos, horario, días, fechas anuladas, zona horaria, nombres y asociaciones de E/S, último estado del servo y de los relés y la contraseña de «Usuario» (queda desactivado) | mantener **10 s** | botón **TODO** |
 
 - **Pin:** soltar antes de 5 s cancela; el monitor serie muestra el tiempo y avisa al
-  llegar a 5 s. Si el pin ya está a GND al encender, se ignora hasta que se suelte (evita
-  borrados en bucle por un cable mal puesto).
+  llegar a 5 s. El LED lo indica: amarillo parpadeando (aún nada), amarillo fijo (soltar
+  ahora = solo Wi-Fi) y rojo fijo (todo). Si el pin ya está a GND al encender, se ignora
+  hasta que se suelte (evita borrados en bucle por un cable mal puesto).
 - **Web:** *Ajustes → Valores de fábrica*, escribiendo **otra vez la contraseña de
   administrador** (una sesión abierta olvidada no basta para borrar nada).
 
@@ -310,7 +355,7 @@ pio test -e native
 ```
 
 Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
-(`C:\msys64\mingw64in`).
+(`C:/msys64/mingw64/bin`).
 
 ## Medidas de seguridad
 
@@ -335,7 +380,7 @@ Necesitan un compilador de PC (gcc): si no está en el PATH se usa el de MSYS2
 | Red cliente | Solo WPA2/WPA3; credenciales guardadas solo si funcionan     | Conectarse a redes inseguras |
 |           | SSID escapados en JSON y mostrados solo como texto (`textContent`) | XSS con una red de nombre malicioso |
 | Recursos  | Máx. 3 conexiones TLS (se cierra la más antigua) y *timeout* de handshake de 5 s | Agotar la RAM con conexiones |
-| Física    | Entradas con pull-up: cable cortado = ALTO (con «activa en ALTO» = activada: asociarle la acción segura) | Apertura por sabotaje del cable |
+| Física    | Entradas con pull-up: cable cortado = ALTO (con «Desactivada con valor BAJO» = activada: asociarle la acción segura) | Apertura por sabotaje del cable |
 |           | Valores de fábrica: pin a GND 5 s (Wi-Fi) o 10 s (todo) seguidos; ignorado si está a GND al arrancar | Borrados por toques, rebotes o un cable mal puesto |
 |           | El restablecimiento no toca contraseña, AP ni certificado      | Tomar el control de la web con acceso físico |
 | Acciones peligrosas | Valores de fábrica y actualizar firmware exigen repetir la contraseña (con el mismo bloqueo por intentos) | Borrarlo todo o cambiar el firmware con una sesión abierta ajena |
@@ -423,7 +468,7 @@ src/TimeKeeper.*          Hora: NTP > navegador > DS3231; hora local con desfase
 src/LocalTime.*           Calendario: fecha/hora desde segundos (código puro)
 src/DebouncedInput.*      Entrada digital con pull-up y antirrebote (entradas y reset)
 src/InputManager.*        Las 3 entradas: en cada cambio, órdenes a los actuadores asociados
-src/CloseSensor.*         Sensor de cierre (GPIO5, activado = BAJO)
+src/CloseSensor.*         Sensor de cierre (GPIO5, polaridad elegible: puerta cerrada con BAJO por defecto)
 src/CloseInterlock.*      Cierres pendientes hasta que el sensor se activa (puro)
 src/InputRules.*          Qué orden corresponde a cada cambio de entrada (puro)
 src/Actuator.h            Interfaz común de los actuadores (servo y relés)
@@ -433,7 +478,8 @@ src/Ds3231.*              Reloj DS3231 por I2C (leer, poner en hora, bit de osci
 src/RtcCodec.*            Lógica pura: hora UTC <-> registros BCD del DS3231 (probada en el PC)
 src/ActuatorBank.*        Servo + par de relés: aplica «habilitado» y el sensor de cierre a todas las órdenes
 src/FactoryReset.*        Valores de fábrica (pin o web)
-src/StatusLed.*           LED RGB de estado del Wi-Fi
+src/StatusLed.*           LED RGB de la placa: dibuja color y parpadeo, con brillo variable
+src/LedRules.*            Qué muestra el LED: alarma, apertura, puerta, botón, modo noche (puro)
 src/Scheduler.*           Aplica el horario minuto a minuto a los actuadores elegidos
 src/ScheduleRules.*       Reglas del horario: qué toca y cuál es la próxima acción (puro)
 src/DoorState.h           Estado de la puerta (abierta/cerrada/manual)

@@ -12,11 +12,11 @@
 // el blob de las placas ya instaladas deja de encajar.
 //
 // Para cambiar Settings SIN perder la configuración del usuario:
-//   1. Sube kSettingsFormatVersion (p. ej. de 8 a 9).
+//   1. Sube kSettingsFormatVersion (p. ej. de 11 a 12).
 //   2. Cambia Settings (los campos nuevos con su valor por defecto).
-//   3. Añade en migrate() el `case 8:` que convierte SettingsV8 -> Settings
-//      (y revisa fromV2..fromV7: lo que no exista en el formato viejo queda por defecto).
-//   4. Congela aquí la struct NUEVA como SettingsV9 y apunta a ella el
+//   3. Añade en migrate() el `case 11:` que convierte SettingsV11 -> Settings
+//      (y revisa fromV2..fromV10: lo que no exista en el formato viejo queda por defecto).
+//   4. Congela aquí la struct NUEVA como SettingsV12 y apunta a ella el
 //      static_assert de SettingsMigration.cpp.
 // Ese static_assert impide compilar si Settings cambia de tamaño o de orden sin
 // subir la versión.
@@ -176,8 +176,7 @@ struct SettingsV7 {
   PairOutputV6 pairOutput;
 };
 
-// Formato v8 (vigente): v7 + nivel activo de cada entrada. NO TOCAR: describe lo
-// que hay guardado en las placas con v8.
+// Formato v8: v7 + nivel activo de cada entrada. NO TOCAR.
 struct InputV8 {
   char name[25];
   bool holidaysOnly;
@@ -203,6 +202,82 @@ struct SettingsV8 {
   InputV8 inputs[3];
   bool closeSensorEnabled;
   PairOutputV6 pairOutput;
+};
+
+// Formato v9: v8 + LED (brillo y modo noche). NO TOCAR.
+struct LedV9 {
+  uint16_t nightStartMin;
+  uint16_t nightEndMin;
+  uint8_t brightnessPct;
+  bool nightOff;
+};
+struct SettingsV9 {
+  uint16_t servoRange;
+  uint16_t minPulseUs;
+  uint16_t maxPulseUs;
+  uint16_t openAngle;
+  uint16_t closedAngle;
+  bool scheduleEnabled;
+  uint16_t openMinute;
+  uint16_t closeMinute;
+  uint8_t openDays;
+  uint8_t closeDays;
+  int16_t tzOffsetMin;
+  uint8_t holidayCount;
+  uint32_t holidays[40];
+  ActuatorV3 actuators[3];
+  InputV8 inputs[3];
+  bool closeSensorEnabled;
+  PairOutputV6 pairOutput;
+  LedV9 led;
+};
+
+// Formato v10: v9 + polaridad del sensor de cierre. NO TOCAR.
+struct SettingsV10 {
+  uint16_t servoRange;
+  uint16_t minPulseUs;
+  uint16_t maxPulseUs;
+  uint16_t openAngle;
+  uint16_t closedAngle;
+  bool scheduleEnabled;
+  uint16_t openMinute;
+  uint16_t closeMinute;
+  uint8_t openDays;
+  uint8_t closeDays;
+  int16_t tzOffsetMin;
+  uint8_t holidayCount;
+  uint32_t holidays[40];
+  ActuatorV3 actuators[3];
+  InputV8 inputs[3];
+  bool closeSensorEnabled;
+  PairOutputV6 pairOutput;
+  LedV9 led;
+  bool closeSensorOpenLow;
+};
+
+// Formato v11 (vigente): v10 + modo de la orden contraria del par. NO TOCAR:
+// describe lo que hay guardado en las placas con v11.
+struct SettingsV11 {
+  uint16_t servoRange;
+  uint16_t minPulseUs;
+  uint16_t maxPulseUs;
+  uint16_t openAngle;
+  uint16_t closedAngle;
+  bool scheduleEnabled;
+  uint16_t openMinute;
+  uint16_t closeMinute;
+  uint8_t openDays;
+  uint8_t closeDays;
+  int16_t tzOffsetMin;
+  uint8_t holidayCount;
+  uint32_t holidays[40];
+  ActuatorV3 actuators[3];
+  InputV8 inputs[3];
+  bool closeSensorEnabled;
+  PairOutputV6 pairOutput;
+  LedV9 led;
+  bool closeSensorOpenLow;
+  uint8_t pairReverse;
 };
 
 // Convierte un blob guardado con el formato `version` a la Settings actual.

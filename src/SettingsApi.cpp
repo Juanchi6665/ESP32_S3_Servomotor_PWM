@@ -12,6 +12,7 @@ using http::Activity;
 namespace {
 constexpr size_t kMaxSettingsBody = 1024;  // 40 fechas codificadas + resto de campos
 constexpr size_t kMaxTimeBody = 64;
+constexpr size_t kMaxLedBody = 128;
 
 // Cada fecha "AAAA-MM-DD" ocupa 10 caracteres y la coma que la separa llega
 // codificada como "%2C" (3): 13 por fecha.
@@ -62,12 +63,16 @@ void SettingsApi::registerRoutes(SecureWebServer &server) {
   // También "Usuario": su móvil puede dar la hora (NTP sigue teniendo prioridad).
   server.addRoute({"/api/time", HTTP_POST, Access::Mutation, Activity::Background, kMaxTimeBody,
                    this, &http::bind<SettingsApi, &SettingsApi::postTime>, Role::User});
+  server.addRoute({"/api/led", HTTP_POST, Access::Mutation, Activity::User, kMaxLedBody, this,
+                   &http::bind<SettingsApi, &SettingsApi::postLed>});
 }
 
 esp_err_t SettingsApi::sendSettings(httpd_req_t *req, const Settings &cfg) {
-  char openTime[6], closeTime[6];
+  char openTime[6], closeTime[6], nightFrom[6], nightTo[6];
   snprintf(openTime, sizeof(openTime), "%02u:%02u", cfg.openMinute / 60, cfg.openMinute % 60);
   snprintf(closeTime, sizeof(closeTime), "%02u:%02u", cfg.closeMinute / 60, cfg.closeMinute % 60);
+  snprintf(nightFrom, sizeof(nightFrom), "%02u:%02u", cfg.led.nightStartMin / 60, cfg.led.nightStartMin % 60);
+  snprintf(nightTo, sizeof(nightTo), "%02u:%02u", cfg.led.nightEndMin / 60, cfg.led.nightEndMin % 60);
 
   http::HttpJsonWriter json(req);
   json.beginObject();
@@ -92,6 +97,12 @@ esp_err_t SettingsApi::sendSettings(httpd_req_t *req, const Settings &cfg) {
              static_cast<unsigned long>((d / 100) % 100), static_cast<unsigned long>(d % 100));
     json.item(date);
   }
+  json.end();
+  json.beginObject("led");  // LED de estado (POST /api/led)
+  json.number("brightness", cfg.led.brightnessPct);
+  json.boolean("nightOff", cfg.led.nightOff);
+  json.string("nightFrom", nightFrom);
+  json.string("nightTo", nightTo);
   json.end();
   json.end();
   return json.send();
@@ -160,6 +171,32 @@ esp_err_t SettingsApi::postSettings(http::Request &request) {
   actuators_.applySettings();  // servo y relés: calibración, nivel activo, habilitado
   LOGI("cfg", "Configuracion guardada desde la web");
   return sendSettings(req, next);
+}
+
+esp_err_t SettingsApi::postLed(http::Request &request) {
+  httpd_req_t *req = request.raw;
+  Settings next = settings_.get();
+  uint64_t brightness = 0;
+  if (!readUnsigned(request.body, "brightness", 3, LedSettings::kMaxBrightness, brightness)) {
+    return http::sendJsonError(req, "400 Bad Request", "brightness");
+  }
+  next.led.brightnessPct = static_cast<uint8_t>(brightness);
+  if (!readFlag(request.body, "nightOff", next.led.nightOff)) {
+    return http::sendJsonError(req, "400 Bad Request", "nightOff");
+  }
+  if (!readClock(request.body, "nightFrom", next.led.nightStartMin)) {
+    return http::sendJsonError(req, "400 Bad Request", "nightFrom");
+  }
+  if (!readClock(request.body, "nightTo", next.led.nightEndMin)) {
+    return http::sendJsonError(req, "400 Bad Request", "nightTo");
+  }
+
+  const TimeKeeper::LocalTime today = clock_.now();
+  const char *error = normalizeSettings(next, today.valid ? today.ymd : 0);
+  if (error != nullptr) return http::sendJsonError(req, "400 Bad Request", error);
+  if (!settings_.save(next)) return http::sendJsonError(req, "500 Internal Server Error", "nvs");
+  LOGI("cfg", "LED: brillo %u %%, modo noche %s", next.led.brightnessPct, next.led.nightOff ? "si" : "no");
+  return sendSettings(req, next);  // App lee el brillo nuevo en menos de 0,1 s
 }
 
 esp_err_t SettingsApi::postTime(http::Request &request) {

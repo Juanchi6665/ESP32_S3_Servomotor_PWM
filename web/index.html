@@ -103,7 +103,7 @@
 <section id="paneIo" role="tabpanel" hidden>
 <div class="card">
 <h2>Sensor de cierre</h2>
-<p class="hint">Activado = su pin a GND (BAJO). <strong>Habilitado:</strong> el servo y los relés solo cierran con el sensor activado; si se pide cerrar sin él, el cierre queda <strong>pendiente</strong> y se hace solo en cuanto el sensor se activa (una orden de abrir lo cancela). Con el cable cortado el sensor no se activa. <strong>Deshabilitado:</strong> se cierra sin condición.</p>
+<p class="hint"><strong>Polaridad:</strong> qué significa su pin en BAJO (contacto a GND): <strong>Puerta cerrada con valor BAJO</strong> (por defecto) o <strong>Puerta abierta con valor BAJO</strong>. <strong>Habilitado:</strong> el servo y los relés solo cierran con la puerta cerrada; si se pide cerrar con la puerta abierta, el cierre queda <strong>pendiente</strong> y se hace solo en cuanto el sensor detecta la puerta cerrada (una orden de abrir lo cancela). <strong>Deshabilitado:</strong> se cierra sin condición. Con el cable cortado el pin queda en ALTO: con «Puerta cerrada con valor BAJO» se lee puerta abierta y no se cierra (lo seguro); con «Puerta abierta con valor BAJO» se lee puerta <strong>cerrada</strong> y el cierre no se bloquea.</p>
 <div id="ioSensor"></div>
 </div>
 
@@ -115,12 +115,15 @@
 
 <div class="card">
 <h2>Salidas del par (relés o MOSFET)</h2>
-<p class="hint">Una orden contraria durante un pulso lo corta y, tras 0,2 s con las dos salidas apagadas, empieza el otro. Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso.</p>
+<p class="hint">Nunca se encienden las dos salidas: entre una y la otra pasan al menos 0,2 s con las dos apagadas. Pedir abrir con el par ya abierto (o cerrar ya cerrado) no da otro pulso.</p>
 <div class="field"><label for="poKind">Tipo de salida (las dos)</label>
 <select id="poKind"><option value="relay">Relé (encendido / apagado)</option><option value="pwm">PWM para MOSFET</option></select></div>
 <div class="two field"><div><label for="poOpen">Tiempo de apertura (s)</label><input type="number" id="poOpen" min="0.1" max="600" step="0.1" inputmode="decimal"></div>
 <div><label for="poClose">Tiempo de cierre (s)</label><input type="number" id="poClose" min="0.1" max="600" step="0.1" inputmode="decimal"></div></div>
 <label class="check field"><input type="checkbox" id="poSame"><span>Usar el mismo tiempo para abrir y cerrar</span></label>
+<div class="field"><label for="poMode">Orden contraria durante un pulso (p. ej. abrir mientras cierra)</label>
+<select id="poMode"><option value="wait">Esperar a que termine y después hacerla</option><option value="return">Cortar y volver solo lo recorrido</option><option value="cut">Cortar y dar el pulso completo</option></select></div>
+<p class="hint"><strong>Esperar:</strong> el pulso en curso llega a su fin y después se hace la orden nueva entera; si antes se vuelve a pedir lo que estaba haciendo, la orden guardada se anula. <strong>Volver lo recorrido:</strong> se corta y el motor vuelve el mismo tiempo que llevaba moviéndose (si cerraba desde hace 2 s, abre 2 s), así el recorrido no se descuadra. <strong>Pulso completo:</strong> se corta y la orden nueva dura su tiempo entero (el motor llega al tope antes y el resto del pulso empuja contra él).</p>
 <div id="poPwm">
 <div class="two field"><div><label for="poHz">Frecuencia (Hz)</label><input type="number" id="poHz" min="100" max="40000" step="1" inputmode="numeric"></div>
 <div><label for="poDuty">Ciclo útil (%)</label><input type="number" id="poDuty" min="1" max="100" step="1" inputmode="numeric"></div></div>
@@ -131,7 +134,7 @@
 
 <div class="card">
 <h2>Entradas digitales</h2>
-<p class="hint"><strong>Deshabilitada:</strong> ignora sus cambios de nivel y no se muestra en Control. <strong>Nivel activo:</strong> qué nivel del pin significa «activa» (p. ej. alarma puesta): <strong>ALTO</strong> (BAJO = desactivada) o <strong>BAJO</strong> (contacto a GND = activada). Cada entrada actúa solo cuando <strong>cambia</strong>. Para cada actuador elige qué hace al <strong>activarse</strong>. <strong>Con vuelta:</strong> al desactivarse hace lo contrario. <strong>Solo al activarse:</strong> al desactivarse no hace nada. Con el cable cortado el pin queda en ALTO: activa si es «activa en ALTO», desactivada si es «activa en BAJO»; elige el nivel para que ese caso haga la acción segura.</p>
+<p class="hint"><strong>Deshabilitada:</strong> ignora sus cambios de nivel y no se muestra en Control. <strong>Nivel activo:</strong> qué significa el pin en BAJO (contacto a GND): <strong>Desactivada con valor BAJO</strong> (la entrada se activa con el pin en ALTO) o <strong>Activada con valor BAJO</strong>. Cada entrada actúa solo cuando <strong>cambia</strong>. Para cada actuador elige qué hace al <strong>activarse</strong> (p. ej. alarma puesta). <strong>Con vuelta:</strong> al desactivarse hace lo contrario (p. ej. alarma puesta = cerrar, alarma quitada = abrir). <strong>Solo al activarse:</strong> al desactivarse no hace nada. Con el cable cortado el pin queda en ALTO: activada con «Desactivada con valor BAJO» y desactivada con «Activada con valor BAJO»; elige el nivel para que ese caso haga la acción segura.</p>
 <div id="ioInputs"></div>
 </div>
 
@@ -158,6 +161,18 @@
 </details>
 <button type="button" class="btn btn-primary wide" id="saveServo">GUARDAR SERVO</button>
 <p class="msg" id="servoMsg" role="status"></p>
+</div>
+
+<div class="card">
+<h2>LED de estado</h2>
+<p class="hint">Muestra la alarma (Entrada 1), la apertura (relés o servo) y la puerta (sensor de cierre): verde = abierto, blanco tenue = cerrado, azul = alarma puesta y todo cerrado, magenta = alarma puesta y orden de abrir, rojo = abierto con alarma, <strong>rojo parpadeo rápido = puerta abierta sin orden con alarma</strong>, ámbar = cierre pendiente (fijo) o puerta abierta sin orden (parpadeando). Parpadeo rápido = los relés o el servo están actuando. Al mantener el botón de fábrica: amarillo parpadeando, amarillo fijo (soltar = solo Wi-Fi) y rojo fijo (todo).</p>
+<div class="field"><div class="row"><label for="ledBright">Brillo</label><span id="ledBrightValue">--%</span></div>
+<input id="ledBright" type="range" min="0" max="100" step="1" value="5"></div>
+<label class="check field"><input type="checkbox" id="ledNight"><span>Apagar de noche (salvo la señal del botón de fábrica; necesita hora)</span></label>
+<div class="two field"><div><label for="ledFrom">Desde</label><input type="time" id="ledFrom"></div>
+<div><label for="ledTo">Hasta</label><input type="time" id="ledTo"></div></div>
+<button type="button" class="btn btn-primary wide" id="saveLed">GUARDAR LED</button>
+<p class="msg" id="ledMsg" role="status"></p>
 </div>
 
 <div class="card">

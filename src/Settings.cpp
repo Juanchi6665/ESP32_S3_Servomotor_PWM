@@ -71,6 +71,17 @@ const char *validatePairOutput(const PairOutputSettings &p) {
 }
 }  // namespace
 
+const char *validateLed(const LedSettings &led) {
+  if (led.brightnessPct > LedSettings::kMaxBrightness) return "brillo del LED no válido";
+  if (led.nightStartMin >= LedSettings::kMinutesPerDay || led.nightEndMin >= LedSettings::kMinutesPerDay) {
+    return "hora del modo noche no válida";
+  }
+  if (led.nightOff && led.nightStartMin == led.nightEndMin) {
+    return "el modo noche necesita horas de inicio y de fin distintas";
+  }
+  return nullptr;
+}
+
 const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   // Mensajes fijos: la web los muestra tal cual.
   if (!isSupportedServoRange(s.servoRange)) return "tipo de servo no válido";
@@ -89,6 +100,8 @@ const char *normalizeSettings(Settings &s, uint32_t todayYmd) {
   if (s.holidayCount > Settings::kMaxHolidays) return "demasiadas fechas anuladas";
   if (const char *error = validateIo(s)) return error;
   if (const char *error = validatePairOutput(s.pairOutput)) return error;
+  if (const char *error = validateLed(s.led)) return error;
+  if (static_cast<uint8_t>(s.pairReverse) >= kReverseModeCount) return "modo de orden contraria no válido";
 
   for (size_t i = 0; i < s.holidayCount; ++i) {
     if (!isValidDate(s.holidays[i])) return "fecha no válida";

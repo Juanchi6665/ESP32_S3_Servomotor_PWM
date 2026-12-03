@@ -6,27 +6,32 @@
 
 namespace settings_migration {
 
-// Red de seguridad: mientras el formato sea v8, Settings debe tener EXACTAMENTE
-// la disposición de SettingsV8 (lo que hay guardado en las placas). Si esto
+// Red de seguridad: mientras el formato sea v11, Settings debe tener EXACTAMENTE
+// la disposición de SettingsV11 (lo que hay guardado en las placas). Si esto
 // falla al compilar, cambiaste Settings: sube kSettingsFormatVersion y sigue los
 // pasos de SettingsMigration.h para no borrar la configuración del usuario.
 #define SERVO_SAME(T, Old, f) (offsetof(T, f) == offsetof(Old, f))
-static_assert(kSettingsFormatVersion != 8 ||
-                  (sizeof(Settings) == sizeof(SettingsV8) && SERVO_SAME(Settings, SettingsV8, servoRange) &&
-                   SERVO_SAME(Settings, SettingsV8, minPulseUs) &&
-                   SERVO_SAME(Settings, SettingsV8, maxPulseUs) &&
-                   SERVO_SAME(Settings, SettingsV8, openAngle) &&
-                   SERVO_SAME(Settings, SettingsV8, closedAngle) &&
-                   SERVO_SAME(Settings, SettingsV8, scheduleEnabled) &&
-                   SERVO_SAME(Settings, SettingsV8, openMinute) &&
-                   SERVO_SAME(Settings, SettingsV8, closeMinute) &&
-                   SERVO_SAME(Settings, SettingsV8, openDays) && SERVO_SAME(Settings, SettingsV8, closeDays) &&
-                   SERVO_SAME(Settings, SettingsV8, tzOffsetMin) &&
-                   SERVO_SAME(Settings, SettingsV8, holidayCount) &&
-                   SERVO_SAME(Settings, SettingsV8, holidays) &&
-                   SERVO_SAME(Settings, SettingsV8, actuators) && SERVO_SAME(Settings, SettingsV8, inputs) &&
-                   SERVO_SAME(Settings, SettingsV8, closeSensorEnabled) &&
-                   SERVO_SAME(Settings, SettingsV8, pairOutput) &&
+static_assert(kSettingsFormatVersion != 11 ||
+                  (sizeof(Settings) == sizeof(SettingsV11) && SERVO_SAME(Settings, SettingsV11, servoRange) &&
+                   SERVO_SAME(Settings, SettingsV11, minPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV11, maxPulseUs) &&
+                   SERVO_SAME(Settings, SettingsV11, openAngle) &&
+                   SERVO_SAME(Settings, SettingsV11, closedAngle) &&
+                   SERVO_SAME(Settings, SettingsV11, scheduleEnabled) &&
+                   SERVO_SAME(Settings, SettingsV11, openMinute) &&
+                   SERVO_SAME(Settings, SettingsV11, closeMinute) &&
+                   SERVO_SAME(Settings, SettingsV11, openDays) && SERVO_SAME(Settings, SettingsV11, closeDays) &&
+                   SERVO_SAME(Settings, SettingsV11, tzOffsetMin) &&
+                   SERVO_SAME(Settings, SettingsV11, holidayCount) &&
+                   SERVO_SAME(Settings, SettingsV11, holidays) &&
+                   SERVO_SAME(Settings, SettingsV11, actuators) && SERVO_SAME(Settings, SettingsV11, inputs) &&
+                   SERVO_SAME(Settings, SettingsV11, closeSensorEnabled) &&
+                   SERVO_SAME(Settings, SettingsV11, pairOutput) &&
+                   SERVO_SAME(Settings, SettingsV11, led) && SERVO_SAME(Settings, SettingsV11, closeSensorOpenLow) &&
+                   SERVO_SAME(Settings, SettingsV11, pairReverse) && sizeof(ReverseMode) == 1 &&
+                   sizeof(LedSettings) == sizeof(LedV9) &&
+                   SERVO_SAME(LedSettings, LedV9, nightStartMin) && SERVO_SAME(LedSettings, LedV9, nightEndMin) &&
+                   SERVO_SAME(LedSettings, LedV9, brightnessPct) && SERVO_SAME(LedSettings, LedV9, nightOff) &&
                    sizeof(PairOutputSettings) == sizeof(PairOutputV6) &&
                    SERVO_SAME(PairOutputSettings, PairOutputV6, pwmFrequencyHz) &&
                    SERVO_SAME(PairOutputSettings, PairOutputV6, openTenths) &&
@@ -89,6 +94,7 @@ Settings fromV2(const SettingsV2 &old) {
   // y el sensor de cierre, deshabilitado (valores por defecto).
   s.inputs[0].bindings[static_cast<size_t>(ActuatorId::Servo)] = {ActuatorCommand::Close,
                                                                    InputMode::WithReturn};
+  s.inputs[0].bindings[static_cast<size_t>(ActuatorId::Relay1)] = {};  // v2 no tenía el par
   s.inputs[0].holidaysOnly = !old.alarmOnNormalDays;
   return s;
 }
@@ -189,10 +195,47 @@ Settings fromV6Layout(const Old &old) {
 
 Settings fromV6(const SettingsV6 &old) { return fromV6Layout(old); }  // entradas habilitadas
 
-Settings fromV7(const SettingsV7 &old) {
+// v7 y v8: lo de v6 + entradas.enabled (v8 añade además entradas.activeLow).
+template <class Old>
+Settings fromV7Layout(const Old &old) {
   Settings s = fromV6Layout(old);
-  // activeLow (nuevo en v8) queda en false: activas en ALTO, como funcionaban antes.
   for (size_t i = 0; i < kInputCount; ++i) s.inputs[i].enabled = old.inputs[i].enabled;
+  return s;
+}
+
+// activeLow (nuevo en v8) queda en false: activas en ALTO, como funcionaban antes.
+Settings fromV7(const SettingsV7 &old) { return fromV7Layout(old); }
+
+// v8 y v9: lo de v7 + entradas.activeLow (v9 añade además el LED).
+template <class Old>
+Settings fromV8Layout(const Old &old) {
+  Settings s = fromV7Layout(old);
+  for (size_t i = 0; i < kInputCount; ++i) s.inputs[i].activeLow = old.inputs[i].activeLow;
+  return s;
+}
+
+// El LED (nuevo en v9) queda con sus valores por defecto (5 %, sin modo noche).
+Settings fromV8(const SettingsV8 &old) { return fromV8Layout(old); }
+
+// v9 y v10: lo de v8 + el LED (v10 añade además la polaridad del sensor).
+template <class Old>
+Settings fromV9Layout(const Old &old) {
+  Settings s = fromV8Layout(old);
+  s.led.nightStartMin = old.led.nightStartMin;
+  s.led.nightEndMin = old.led.nightEndMin;
+  s.led.brightnessPct = old.led.brightnessPct;
+  s.led.nightOff = old.led.nightOff;
+  return s;
+}
+
+// Polaridad del sensor (nueva en v10): por defecto, puerta cerrada con el pin en
+// BAJO, que es como funcionaba antes.
+Settings fromV9(const SettingsV9 &old) { return fromV9Layout(old); }
+
+// Orden contraria del par (nueva en v11): queda en «Esperar», el valor de fábrica.
+Settings fromV10(const SettingsV10 &old) {
+  Settings s = fromV9Layout(old);
+  s.closeSensorOpenLow = old.closeSensorOpenLow;
   return s;
 }
 }  // namespace
@@ -239,6 +282,27 @@ bool migrate(uint16_t version, const uint8_t *blob, size_t size, Settings &out) 
       SettingsV7 old;
       memcpy(&old, blob, sizeof(old));
       out = fromV7(old);
+      return true;
+    }
+    case 8: {
+      if (size != sizeof(SettingsV8)) return false;
+      SettingsV8 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV8(old);
+      return true;
+    }
+    case 9: {
+      if (size != sizeof(SettingsV9)) return false;
+      SettingsV9 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV9(old);
+      return true;
+    }
+    case 10: {
+      if (size != sizeof(SettingsV10)) return false;
+      SettingsV10 old;
+      memcpy(&old, blob, sizeof(old));
+      out = fromV10(old);
       return true;
     }
     default:  // v1 y desconocidas: no se pueden convertir

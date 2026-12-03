@@ -16,8 +16,10 @@
 // v6: el par de relés trabaja por pulsos (tiempos) y puede ser relé o PWM.
 // v7: cada entrada se puede deshabilitar.
 // v8: cada entrada elige su nivel activo (ALTO o BAJO).
+// v9: brillo y modo noche del LED. v10: polaridad del sensor de cierre.
+// v11: qué hace el par con una orden contraria durante un pulso.
 // Cambiar Settings exige subirla (ver SettingsMigration.h; un static_assert lo vigila).
-constexpr uint16_t kSettingsFormatVersion = 8;
+constexpr uint16_t kSettingsFormatVersion = 11;
 
 constexpr size_t kActuatorCount = 3;     // salidas con nombre: servo, relé 1, relé 2
 constexpr size_t kCommandableCount = 2;  // reciben órdenes: servo y el par de relés
@@ -90,6 +92,24 @@ struct PairOutputSettings {
   uint16_t closePulseTenths() const { return sameTime ? openTenths : closeTenths; }
 };
 
+// Qué hace el par de salidas si llega la orden contraria mientras da un pulso (v11).
+enum class ReverseMode : uint8_t {
+  Wait = 0,    // la guarda y la hace al terminar el pulso en curso (de fábrica)
+  Return = 1,  // corta y vuelve solo lo recorrido (el tiempo que llevaba moviéndose)
+  Cut = 2,     // corta y da el pulso completo de la orden nueva (como hasta v10)
+};
+constexpr uint8_t kReverseModeCount = 3;
+
+// LED RGB de estado (v9). Qué muestra: LedRules.h.
+struct LedSettings {
+  static constexpr uint8_t kMaxBrightness = 100;
+  static constexpr uint16_t kMinutesPerDay = 24 * 60;
+  uint16_t nightStartMin = 23 * 60;  // modo noche: desde (hora local, minuto del día)
+  uint16_t nightEndMin = 7 * 60;     // hasta (sin incluir); puede cruzar la medianoche
+  uint8_t brightnessPct = 5;         // 0 = apagado, 100 = máximo
+  bool nightOff = false;             // apagar el LED en la franja de noche (necesita hora)
+};
+
 struct Settings {
   static constexpr size_t kMaxHolidays = 40;
   static constexpr uint16_t kMinPulseLimitUs = 500;   // límites seguros de la
@@ -125,10 +145,11 @@ struct Settings {
       {"Relé 2", false, false, false},
   };
 
-  // Entradas digitales. Por defecto la 1 es la antigua "alarma": ALTO cierra
-  // el servo, BAJO lo abre, solo en fechas anuladas.
+  // Entradas digitales. Por defecto la 1 es la "alarma": al activarse cierra el
+  // servo y el par de relés; al desactivarse los abre (con vuelta).
   InputSettings inputs[kInputCount] = {
-      {"Entrada 1", true, {{ActuatorCommand::Close, InputMode::WithReturn}, {}}},
+      {"Entrada 1", true,
+       {{ActuatorCommand::Close, InputMode::WithReturn}, {ActuatorCommand::Close, InputMode::WithReturn}}},
       {"Entrada 2", true, {}},
       {"Entrada 3", true, {}},
   };
@@ -141,11 +162,22 @@ struct Settings {
   // Par de salidas por pulsos (relé o PWM): tiempos y parámetros del PWM.
   PairOutputSettings pairOutput;
 
+  // LED RGB de estado (v9): brillo y modo noche.
+  LedSettings led;
+
+  // Polaridad del sensor de cierre (v10). false (por defecto) = puerta CERRADA con
+  // el pin en BAJO (contacto a GND); true = puerta ABIERTA con el pin en BAJO.
+  bool closeSensorOpenLow = false;
+
+  // Orden contraria durante un pulso del par (v11): ver ReverseMode.
+  ReverseMode pairReverse = ReverseMode::Wait;
+
   bool isHoliday(uint32_t yyyymmdd) const;
   const ActuatorSettings &actuator(ActuatorId id) const { return actuators[static_cast<size_t>(id)]; }
 };
 
 bool isSupportedServoRange(uint16_t range);  // 45, 90, 180 o 360
+const char *validateLed(const LedSettings &led);  // nullptr o mensaje de error
 bool isValidDate(uint32_t yyyymmdd);         // AAAAMMDD que existe (2024-2099)
 // Nombre de un actuador o entrada: 1-24 bytes (UTF-8), sin caracteres de control,
 // terminado en '\0' dentro de `size`.

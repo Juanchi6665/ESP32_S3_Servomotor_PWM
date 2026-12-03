@@ -2,7 +2,7 @@
 
 > **Generado por `tools/gen_codemap.py` en cada compilación. No editar a mano.**
 > Contexto curado (arquitectura, reglas, recetas): `CLAUDE.md`.
-> Huella de las fuentes: `4f96ba9b6474`
+> Huella de las fuentes: `4ab7e575a536`
 
 ## Módulos y archivos
 
@@ -11,54 +11,55 @@
 | `src/AccessRules` | 30 / 56 | Usuarios de la web y sus permisos (código puro, sin Arduino: se prueba en el PC). |
 | `src/Actuator` | 33 / — | Última orden que ejecutó un actuador (la web la muestra: "Cerrado por el horario · hoy 19:30"). |
 | `src/ActuatorBank` | 66 / 138 | Resultado de una orden. |
-| `src/App` | 121 / 204 | La aplicación completa: es dueña de todos los módulos, los crea en orden de |
+| `src/App` | 126 / 239 | La aplicación completa: es dueña de todos los módulos, los crea en orden de |
 | `src/BoardPins` | 39 / — | Reglas de pines de la placa HW-678 (clon ESP32-S3-DevKitC-1, módulo N16R8). |
 | `src/CloseInterlock` | 33 / 30 | Enclavamiento de cierre: el servo y el par de relés solo cierran con el |
-| `src/CloseSensor` | 32 / 14 | Sensor de cierre (GPIO5): con él habilitado, el servo y el par de relés solo |
+| `src/CloseSensor` | 44 / 25 | Sensor de cierre (GPIO5): con él habilitado, el servo y el par de relés solo |
 | `src/DebouncedInput` | 30 / 21 | Entrada digital con la resistencia pull-up interna y antirrebote por software, |
 | `src/DoorController` | 50 / 82 | Actuador "servo": traduce "abrir" / "cerrar" a ángulos del servo según la |
 | `src/DoorState` | 6 / — | Estado de la puerta. Se guarda en NVS como número: no cambiar los valores. |
 | `src/Ds3231` | 42 / 78 | Reloj DS3231 por I2C (dirección 0x68). Guarda la hora en UTC con su pila |
-| `src/FactoryReset` | 69 / 139 | Restablecer valores de fábrica, en dos niveles: |
+| `src/FactoryReset` | 73 / 149 | Restablecer valores de fábrica, en dos niveles: |
 | `src/FirmwareUpdater` | 80 / 231 | Actualización del firmware desde la web (OTA) con firma digital. |
 | `src/FormParser` | 35 / 111 | Validación estricta de campos de formularios web: solo se acepta el formato |
 | `src/HttpRoute` | 63 / — | Tipos del router de SecureWebServer: cada ruta DECLARA qué protección |
 | `src/HttpUtil` | 57 / 147 | Utilidades HTTP comunes al servidor y a los controladores de la API. |
 | `src/InputManager` | 42 / 63 | Las 3 entradas digitales configurables: las lee con antirrebote y, cuando una cambia de |
 | `src/InputRules` | 26 / 18 | Reglas de las entradas digitales. Código puro: se prueba en el PC. |
-| `src/IoApi` | 48 / 307 | API de entradas y salidas (E/S): |
+| `src/IoApi` | 51 / 341 | API de entradas y salidas (E/S): |
 | `src/JsonWriter` | 63 / 99 | Escribe JSON de forma incremental: pone las comas, las comillas y los cierres, |
+| `src/LedRules` | 69 / 100 | Qué muestra el LED RGB de la placa (código puro, sin Arduino: se prueba en el PC). |
 | `src/LocalTime` | 21 / 59 | Fecha y hora "locales" desglosadas a partir de segundos locales desde 1970 |
 | `src/Log` | 48 / — | Mensajes del firmware por el monitor serie, con etiqueta y nivel: |
 | `src/PanelApi` | 61 / 182 | API del panel de control: |
-| `src/PulseSequencer` | 76 / 113 | Secuenciador de pulsos del par de salidas (código puro, probado en el PC). |
-| `src/RelayPair` | 88 / 209 | Actuador "par de salidas" por PULSOS (salida 1 = relé 1, salida 2 = relé 2): |
+| `src/PulseSequencer` | 108 / 181 | Secuenciador de pulsos del par de salidas (código puro, probado en el PC). |
+| `src/RelayPair` | 93 / 243 | Actuador "par de salidas" por PULSOS (salida 1 = relé 1, salida 2 = relé 2): |
 | `src/RtcCodec` | 27 / 79 | Conversión entre un instante UTC (segundos desde 1970) y los 7 registros de |
 | `src/Scheduler` | 45 / 60 | Aplica el horario automático minuto a minuto. Se ejecuta en loop() sin bloquear. |
 | `src/ScheduleRules` | 39 / 51 | Reglas del horario automático. Código puro (sin Arduino ni reloj): recibe la |
 | `src/SecureWebServer` | 84 / 302 | Servidor web HTTPS (TLS) basado en el componente esp_https_server de ESP-IDF, |
 | `src/ServoController` | 73 / 113 | Mueve un servo POSICIONAL (0..maxAngle grados) con el periférico LEDC del |
-| `src/Settings` | 156 / 104 | Configuración editable desde la web. Código puro (sin Arduino): la struct y |
-| `src/SettingsApi` | 28 / 188 | API de configuración: |
-| `src/SettingsMigration` | 213 / 249 | Migración de la configuración guardada entre versiones de formato. |
+| `src/Settings` | 188 / 117 | Configuración editable desde la web. Código puro (sin Arduino): la struct y |
+| `src/SettingsApi` | 31 / 225 | API de configuración: |
+| `src/SettingsMigration` | 288 / 313 | Migración de la configuración guardada entre versiones de formato. |
 | `src/SettingsStore` | 31 / 67 | Acceso thread-safe a la configuración (la lee loop() y la escribe la web) y |
 | `src/StationManager` | 122 / 406 | Conexión del ESP32 como CLIENTE a otra red Wi-Fi (modo estación, STA), en |
-| `src/StatusLed` | 38 / 29 | LED RGB direccionable de la placa (WS2812) que indica el estado del Wi-Fi. |
+| `src/StatusLed` | 41 / 32 | LED RGB direccionable de la placa (WS2812). Qué color y ritmo mostrar lo |
 | `src/SystemApi` | 44 / 229 | API de sistema: acciones sobre el equipo entero (solo Admin). Todas exigen |
 | `src/TimeKeeper` | 84 / 167 | Reloj del sistema. El ESP32 no tiene pila de reloj: al quitarle la |
 | `src/UserAccount` | 35 / 97 | Contraseña del usuario "Usuario" (solo pantalla Control). La pone Admin desde |
-| `src/WebAssets` | 1500 / — | GENERADO por tools/build_web.py a partir de web/. NO EDITAR: edita web/ y compila. |
+| `src/WebAssets` | 1580 / — | GENERADO por tools/build_web.py a partir de web/. NO EDITAR: edita web/ y compila. |
 | `src/WebAuth` | 114 / 198 |  |
 | `src/WifiApi` | 32 / 107 | API de la red Wi-Fi cliente (el ESP32 conectado a otra red): |
 | `src/WifiReport` | 55 / 211 | Informe del Wi-Fi por el monitor serie: un bloque con toda la información |
 | `src/WifiSupervisor` | 76 / 184 | Crea y vigila el punto de acceso (AP) Wi-Fi propio del ESP32, sin bloquear el loop. |
-| `src/main` | — / 148 | Control de apertura con servo y relés — ESP32-S3 (placa HW-678, clon DevKitC-1, N16R8) |
+| `src/main` | — / 143 | Control de apertura con servo y relés — ESP32-S3 (placa HW-678, clon DevKitC-1, N16R8) |
 | `web/brand.html` | 2 | Marca: un dial con su aguja. Se inserta en {{BRAND}}. |
 | `web/footer.html` | 5 | Pie de página común con la autoría. Se inserta en {{FOOTER}} (index.html y login.html). |
-| `web/index.html` | 228 | Panel de control (requiere sesión). {{CSS}}, {{JS}}, {{BRAND}} y {{FOOTER}} los sustituye |
+| `web/index.html` | 243 | Panel de control (requiere sesión). {{CSS}}, {{JS}}, {{BRAND}} y {{FOOTER}} los sustituye |
 | `web/login.html` | 15 | Página de acceso. El servidor inserta el mensaje de error (texto fijo) en el |
 | `web/style.css` | 168 | Estilos de ServoGate (negro/naranja). Sin estilos inline: la CSP solo permite este archivo. |
-| `web/app.js` | 1151 | Lógica del panel: sondeo del estado, mandos, horario, ajustes y Wi-Fi. |
+| `web/app.js` | 1202 | Lógica del panel: sondeo del estado, mandos, horario, ajustes y Wi-Fi. |
 | `tools/build_web.py` | 171 | Genera src/WebAssets.h a partir de los archivos reales de la web (web/). |
 | `tools/codemap_hook.py` | 15 |  |
 | `tools/gen_codemap.py` | 495 | Genera docs/CODEMAP.md: índice del código para encontrar cosas rápido. |
@@ -67,7 +68,7 @@
 | `tools/ota_sign_hook.py` | 29 |  |
 | `tools/sign_firmware.py` | 160 | Firma el firmware para la actualización desde la web (OTA). |
 | `tools/web_assets_hook.py` | 16 |  |
-| `platformio.ini` | 52 |  |
+| `platformio.ini` | 53 |  |
 
 ## Constantes de hardware y ajustes (`src/main.cpp`)
 
@@ -87,32 +88,29 @@
 | `kFactoryResetWifiHoldMs` | `5000` | 63 |  |
 | `kFactoryResetAllHoldMs` | `10000` | 64 |  |
 | `kStatusLedPin` | `48` | 68 | LED RGB integrado (WS2812) que indica el estado del Wi-Fi: GPIO48 en la |
-| `kStatusLedBrightnessPct` | `5` | 81 | brillo máximo = 100 (0 = apagado) |
-| `kLedTurquoise` | `{64, 224, 208}` | 82 | AP encendido |
-| `kLedGreen` | `{0, 255, 0}` | 83 | AP apagado |
-| `kApChannel` | `6` | 86 | Punto de acceso. El nombre y la clave están en secrets.h. |
-| `kApMaxClients` | `2` | 87 | cuantos menos, menos superficie de ataque |
-| `kApWpa3Only` | `false` | 88 | true = solo WPA3 (equipos antiguos no conectan) |
-| `kApOffWhenStationConnected` | `true` | 92 | Con el ESP32 conectado a otra red, el AP se apaga (una red menos que atacar). |
-| `kApOffDelayMs` | `60000` | 93 | margen para ver la nueva dirección en la web |
-| `kApRestoreDelayMs` | `30000` | 94 | red caída este tiempo -> AP de nuevo |
-| `kHostname` | `"servo-esp32"` | 98 | Nombre en la red: https://servo-esp32.local/ (mDNS). Debe coincidir con el |
+| `kApChannel` | `6` | 84 | Punto de acceso. El nombre y la clave están en secrets.h. |
+| `kApMaxClients` | `2` | 85 | cuantos menos, menos superficie de ataque |
+| `kApWpa3Only` | `false` | 86 | true = solo WPA3 (equipos antiguos no conectan) |
+| `kApOffWhenStationConnected` | `true` | 90 | Con el ESP32 conectado a otra red, el AP se apaga (una red menos que atacar). |
+| `kApOffDelayMs` | `60000` | 91 | margen para ver la nueva dirección en la web |
+| `kApRestoreDelayMs` | `30000` | 92 | red caída este tiempo -> AP de nuevo |
+| `kHostname` | `"servo-esp32"` | 96 | Nombre en la red: https://servo-esp32.local/ (mDNS). Debe coincidir con el |
 
 ## Cableado (`src/main.cpp`)
 
-- Instancias globales: `app` (App):133
-- `setup()` (línea 137), en orden: `Serial.begin()` → `Serial.println()` → `app.begin()`
-- `loop()` (línea 143), en orden: `app.update()` → `delay()`
+- Instancias globales: `app` (App):128
+- `setup()` (línea 132), en orden: `Serial.begin()` → `Serial.println()` → `app.begin()`
+- `loop()` (línea 138), en orden: `app.update()` → `delay()`
 
 ## Cableado de módulos (`src/App.*`)
 
 - Módulos, en orden de construcción: `servo_` (ServoController):94, `settings_` (SettingsStore):95, `rtc_` (Ds3231):96, `clock_` (TimeKeeper):97, `factoryReset_` (FactoryReset):98, `statusLed_` (StatusLed):99, `door_` (DoorController):100, `relays_` (RelayPair):101, `closeSensor_` (CloseSensor):102, `actuators_` (ActuatorBank):103, `inputs_` (InputManager):104, `scheduler_` (Scheduler):105, `wifi_` (WifiSupervisor):106, `station_` (StationManager):107, `wifiReport_` (WifiReport):108, `users_` (UserAccount):109, `auth_` (WebAuth):110, `web_` (SecureWebServer):111, `firmware_` (FirmwareUpdater):112, `systemApi_` (SystemApi):113, `wifiApi_` (WifiApi):114, `settingsApi_` (SettingsApi):115, `ioApi_` (IoApi):116, `panelApi_` (PanelApi):117
-- `App::begin()` (`App.cpp:40`), en orden: `statusLed_.begin()` → `settings_.begin()` → `relays_.begin()` → `clock_.setOffsetMinutes()` → `door_.begin()` → `closeSensor_.begin()` → `inputs_.begin()` → `factoryReset_.begin()` → `users_.begin()` → `wifi_.begin()` → `station_.begin()` → `clock_.begin()` → `firmware_.begin()` → `MDNS.addService()` → `LOGW()`
-- `App::update()` (`App.cpp:66`), en orden: `servo_.update()` → `closeSensor_.update()` → `inputs_.update()` → `clock_.update()` → `scheduler_.update()` → `actuators_.update()` → `relays_.update()` → `station_.update()` → `wifi_.update()` → `web_.update()` → `updateStatusLed()` → `wifiReport_.update()` → `printHeartbeat()` → `serviceConsole()` → `factoryReset_.update()` → `firmware_.update()`
+- `App::begin()` (`App.cpp:40`), en orden: `statusLed_.begin()` → `settings_.begin()` → `statusLed_.setBrightness()` → `relays_.begin()` → `clock_.setOffsetMinutes()` → `door_.begin()` → `closeSensor_.begin()` → `inputs_.begin()` → `factoryReset_.begin()` → `users_.begin()` → `wifi_.begin()` → `station_.begin()` → `clock_.begin()` → `firmware_.begin()` → `MDNS.addService()` → `LOGW()`
+- `App::update()` (`App.cpp:68`), en orden: `servo_.update()` → `closeSensor_.update()` → `inputs_.update()` → `clock_.update()` → `scheduler_.update()` → `actuators_.update()` → `relays_.update()` → `station_.update()` → `wifi_.update()` → `web_.update()` → `updateStatusLed()` → `wifiReport_.update()` → `printHeartbeat()` → `serviceConsole()` → `factoryReset_.update()` → `firmware_.update()`
 
 ## Rutas HTTP (router de `SecureWebServer`)
 
-20 rutas de 24 (`kMaxRoutes`). Acceso: Public = nada; Page = sesión o redirige a /login; Session = sesión o 401; Mutation = sesión + origen + CSRF + cuerpo (borrado al terminar). Rol = rol mínimo (`Route::minRole`, por defecto Admin; User = también «Usuario»). Background = no renueva la inactividad de la sesión.
+21 rutas de 24 (`kMaxRoutes`). Acceso: Public = nada; Page = sesión o redirige a /login; Session = sesión o 401; Mutation = sesión + origen + CSRF + cuerpo (borrado al terminar). Rol = rol mínimo (`Route::minRole`, por defecto Admin; User = también «Usuario»). Background = no renueva la inactividad de la sesión.
 
 | Método | Ruta | Acceso | Rol | Actividad | Cuerpo máx. | Handler | Definido en |
 |---|---|---|---|---|---:|---|---|
@@ -120,12 +118,13 @@
 | POST | `/api/door` | Mutation | User | User | 64 | `PanelApi::postDoor` | `src/PanelApi.cpp:29` |
 | POST | `/api/factory-reset` | Mutation | Admin | User | 512 | `SystemApi::postFactoryReset` | `src/SystemApi.cpp:96` |
 | POST | `/api/firmware` | Mutation | Admin | User | 0 | `SystemApi::postFirmware` | `src/SystemApi.cpp:166` |
-| GET | `/api/io` | Session | Admin | Background | 0 | `IoApi::getIo` | `src/IoApi.cpp:225` |
-| POST | `/api/io` | Mutation | Admin | User | 1024 | `IoApi::postIo` | `src/IoApi.cpp:227` |
-| GET | `/api/settings` | Session | Admin | Background | 0 | `SettingsApi::getSettings` | `src/SettingsApi.cpp:100` |
-| POST | `/api/settings` | Mutation | Admin | User | 1024 | `SettingsApi::postSettings` | `src/SettingsApi.cpp:104` |
+| GET | `/api/io` | Session | Admin | Background | 0 | `IoApi::getIo` | `src/IoApi.cpp:251` |
+| POST | `/api/io` | Mutation | Admin | User | 1024 | `IoApi::postIo` | `src/IoApi.cpp:253` |
+| POST | `/api/led` | Mutation | Admin | User | 128 | `SettingsApi::postLed` | `src/SettingsApi.cpp:176` |
+| GET | `/api/settings` | Session | Admin | Background | 0 | `SettingsApi::getSettings` | `src/SettingsApi.cpp:111` |
+| POST | `/api/settings` | Mutation | Admin | User | 1024 | `SettingsApi::postSettings` | `src/SettingsApi.cpp:115` |
 | GET | `/api/state` | Session | User | Background | 0 | `PanelApi::getState` | `src/PanelApi.cpp:27` |
-| POST | `/api/time` | Mutation | User | Background | 64 | `SettingsApi::postTime` | `src/SettingsApi.cpp:165` |
+| POST | `/api/time` | Mutation | User | Background | 64 | `SettingsApi::postTime` | `src/SettingsApi.cpp:202` |
 | POST | `/api/user` | Mutation | Admin | User | 1024 | `SystemApi::postUser` | `src/SystemApi.cpp:122` |
 | POST | `/api/wifi/connect` | Mutation | Admin | User | 384 | `WifiApi::postConnect` | `src/WifiApi.cpp:91` |
 | POST | `/api/wifi/forget` | Mutation | Admin | User | 0 | `WifiApi::postForget` | `src/WifiApi.cpp:104` |
@@ -139,10 +138,10 @@
 
 ### Claves JSON de las respuestas (llamadas a `JsonWriter`)
 
-- `IoApi::writeStatus` (`src/IoApi.cpp:107`): `actuators`, `id`, `name`, `commandable`, `enabled`, `scheduled`, `state`, `pending`, `ready`, `pulse`, `kind`, `pwmReady`, `active`, `deadTime`, `remainingMs`, `out1`, `out2`, `relayLast`, `source`, `at`, `sensor`, `pin`, `inputs`, `high`, `activeLow`, `holidaysOnly`
-- `IoApi::sendIo` (`src/IoApi.cpp:171`): `nameMax`, `sensorEnabled`, `sensorPin`, `actuators`, `id`, `name`, `commandable`, `enabled`, `scheduled`, `activeLow`, `pair`, `kind`, `open`, `close`, `same`, `hz`, `duty`, `ramp`, `inputs`, `pin`, `holidaysOnly`, `bindings`, `action`, `mode`
+- `IoApi::writeStatus` (`src/IoApi.cpp:127`): `actuators`, `id`, `name`, `commandable`, `enabled`, `scheduled`, `state`, `pending`, `ready`, `pulse`, `kind`, `pwmReady`, `active`, `deadTime`, `queued`, `mode`, `remainingMs`, `out1`, `out2`, `relayLast`, `source`, `at`, `sensor`, `pin`, `high`, `openLow`, `inputs`, `activeLow`, `holidaysOnly`
+- `IoApi::sendIo` (`src/IoApi.cpp:195`): `nameMax`, `sensorEnabled`, `sensorOpenLow`, `sensorPin`, `actuators`, `id`, `name`, `commandable`, `enabled`, `scheduled`, `activeLow`, `pair`, `kind`, `open`, `close`, `same`, `hz`, `duty`, `ramp`, `mode`, `inputs`, `pin`, `holidaysOnly`, `bindings`, `action`
 - `PanelApi::sendState` (`src/PanelApi.cpp:100`): `csrf`, `role`, `door`, `state`, `target`, `current`, `moving`, `ready`, `open`, `closed`, `max`, `last`, `source`, `at`, `clock`, `valid`, `rtc`, `now`, `tz`, `today`, `holiday`, `schedule`, `enabled`, `next`, `action`, `command`, `id`, `name`, `result`
-- `SettingsApi::sendSettings` (`src/SettingsApi.cpp:67`): `servoRange`, `minPulse`, `maxPulse`, `open`, `closed`, `max`, `enabled`, `openTime`, `closeTime`, `openDays`, `closeDays`, `tz`, `maxHolidays`, `holidays`
+- `SettingsApi::sendSettings` (`src/SettingsApi.cpp:70`): `servoRange`, `minPulse`, `maxPulse`, `open`, `closed`, `max`, `enabled`, `openTime`, `closeTime`, `openDays`, `closeDays`, `tz`, `maxHolidays`, `holidays`, `led`, `brightness`, `nightOff`, `nightFrom`, `nightTo`
 - `SystemApi::writeUser` (`src/SystemApi.cpp:47`): `user`, `enabled`
 - `SystemApi::writeStatus` (`src/SystemApi.cpp:53`): `reset`, `pin`, `wifiHold`, `allHold`, `firmware`, `ota`, `pending`, `built`, `partition`
 - `WifiApi::writeStatus` (`src/WifiApi.cpp:35`): `clients`, `ap`, `state`, `offIn`, `host`, `ssid`, `ip`, `sta`, `rssi`, `error`
@@ -153,7 +152,7 @@
 | Espacio | Definido en | Lo borra el restablecimiento |
 |---|---|---|
 | `servo-door` | `src/DoorController.h:21` | all |
-| `relays` | `src/RelayPair.h:32` | all |
+| `relays` | `src/RelayPair.h:34` | all |
 | `servo-cfg` | `src/SettingsStore.h:14` | all |
 | `wifi-sta` | `src/StationManager.h:20` | wifi, all |
 | `users` | `src/UserAccount.h:16` | all |
@@ -187,9 +186,9 @@
   - 55: `void update();`
   - 57: `static const char *idName(ActuatorId id);`
 - **`App`** (class, `src/App.h:54`)
-  - 76: `explicit App(const Config &config);`
-  - 78: `void begin();`
-  - 79: `void update(uint32_t nowMs);`
+  - 73: `explicit App(const Config &config);`
+  - 75: `void begin();`
+  - 76: `void update(uint32_t nowMs);`
 - **`App::Config`** (struct, `src/App.h:56`)
   - 57: `ServoController::Config servo;`
   - 58: `uint8_t inputPins[kInputCount];`
@@ -202,12 +201,9 @@
   - 65: `uint32_t factoryResetWifiHoldMs;`
   - 66: `uint32_t factoryResetAllHoldMs;`
   - 67: `uint8_t statusLedPin;`
-  - 68: `uint8_t statusLedBrightnessPct;`
-  - 69: `StatusLed::Color ledApOn;`
-  - 70: `StatusLed::Color ledApOff;`
-  - 71: `WifiSupervisor::Config wifi;`
-  - 72: `WebAuth::Credentials admin;`
-  - 73: `SecureWebServer::TlsMaterial tls;`
+  - 68: `WifiSupervisor::Config wifi;`
+  - 69: `WebAuth::Credentials admin;`
+  - 70: `SecureWebServer::TlsMaterial tls;`
 - **`CloseInterlock`** (class, `src/CloseInterlock.h:14`)
   - 17: `static bool closeAllowed(bool sensorEnabled, bool sensorActive) {…}`
   - 22: `void defer(size_t index, const char *source);`
@@ -215,12 +211,15 @@
   - 24: `bool isPending(size_t index) const;`
   - 25: `bool anyPending() const;`
   - 29: `bool release(bool allowed, const char *(&sources)[kCommandableCount]);`
-- **`CloseSensor`** (class, `src/CloseSensor.h:17`)
-  - 19: `CloseSensor(uint8_t pin, SettingsStore &settings) : input_(pin, kDebounceMs), settings_(settings) {…}`
-  - 21: `void begin();`
-  - 22: `void update(uint32_t nowMs);`
-  - 24: `bool active() const {…}`
-  - 25: `uint8_t pin() const {…}`
+- **`CloseSensor`** (class, `src/CloseSensor.h:24`)
+  - 26: `CloseSensor(uint8_t pin, SettingsStore &settings) : input_(pin, kDebounceMs), settings_(settings) {…}`
+  - 28: `void begin();`
+  - 29: `void update(uint32_t nowMs);`
+  - 30: `void applySettings();`
+  - 33: `bool active() const {…}`
+  - 34: `bool pinHigh() const {…}`
+  - 35: `bool openLow() const {…}`
+  - 36: `uint8_t pin() const {…}`
 - **`DebouncedInput`** (class, `src/DebouncedInput.h:13`)
   - 17: `DebouncedInput(uint8_t pin, uint32_t debounceMs) : pin_(pin), debounceMs_(debounceMs) {…}`
   - 19: `void begin(uint32_t nowMs);`
@@ -255,15 +254,17 @@
   - 33: `uint8_t sclPin() const {…}`
 - **`Ds3231::ReadResult`** (enum, `src/Ds3231.h:19`): 
 - **`FactoryReset`** (class, `src/FactoryReset.h:28`)
-  - 32: `FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs) : input_(pin, kDebounceMs), wifiHoldMs_(wifiHoldMs),…`
-  - 35: `void begin();`
-  - 36: `void request(Scope scope, const char *source);`
-  - 37: `void update(uint32_t nowMs);`
-  - 39: `uint8_t pin() const {…}`
-  - 40: `uint32_t wifiHoldSeconds() const {…}`
-  - 41: `uint32_t allHoldSeconds() const {…}`
-  - 42: `static const char *scopeName(Scope scope);`
+  - 35: `FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs) : input_(pin, kDebounceMs), wifiHoldMs_(wifiHoldMs),…`
+  - 38: `void begin();`
+  - 39: `void request(Scope scope, const char *source);`
+  - 40: `void update(uint32_t nowMs);`
+  - 41: `Stage stage(uint32_t nowMs) const;`
+  - 43: `uint8_t pin() const {…}`
+  - 44: `uint32_t wifiHoldSeconds() const {…}`
+  - 45: `uint32_t allHoldSeconds() const {…}`
+  - 46: `static const char *scopeName(Scope scope);`
 - **`FactoryReset::Scope`** (enum, `src/FactoryReset.h:30`): None = 0, Wifi = 1, All = 2
+- **`FactoryReset::Stage`** (enum, `src/FactoryReset.h:33`): Idle, Holding, WifiReady, AllReady
 - **`FirmwareUpdater`** (class, `src/FirmwareUpdater.h:24`)
   - 36: `static const char *resultText(Result result);`
   - 38: `static bool configured();`
@@ -302,10 +303,10 @@
   - 27: `void update(uint32_t nowMs);`
   - 29: `bool high(size_t index) const {…}`
   - 30: `uint8_t pin(size_t index) const {…}`
-- **`IoApi`** (class, `src/IoApi.h:29`)
-  - 31: `IoApi(SettingsStore &settings, ActuatorBank &actuators, RelayPair &relays, InputManager &inputs, CloseSensor &sensor, T…`
-  - 34: `void registerRoutes(SecureWebServer &server);`
-  - 35: `void writeStatus(JsonWriter &json) const;`
+- **`IoApi`** (class, `src/IoApi.h:32`)
+  - 34: `IoApi(SettingsStore &settings, ActuatorBank &actuators, RelayPair &relays, InputManager &inputs, CloseSensor &sensor, T…`
+  - 37: `void registerRoutes(SecureWebServer &server);`
+  - 38: `void writeStatus(JsonWriter &json) const;`
 - **`JsonWriter`** (class, `src/JsonWriter.h:23`)
   - 25: `virtual ~JsonWriter() = default;`
   - 28: `void beginObject(const char *key = nullptr);`
@@ -317,6 +318,25 @@
   - 35: `void item(const char *value) {…}`
   - 38: `bool finish();`
   - 39: `bool ok() const {…}`
+- **`Color`** (enum, `src/LedRules.h:31`): Off, Red, Amber, Yellow, Green, Blue, Magenta, DimWhite
+- **`Pattern`** (enum, `src/LedRules.h:32`): Solid, SlowBlink, FastBlink
+- **`ButtonStage`** (enum, `src/LedRules.h:34`): Idle, Holding, WifiReady, AllReady
+- **`Inputs`** (struct, `src/LedRules.h:38`)
+  - 39: `uint32_t sinceBootMs = UINT32_MAX;`
+  - 40: `ButtonStage button = ButtonStage::Idle;`
+  - 41: `bool night = false;`
+  - 42: `bool alarm = false;`
+  - 43: `bool open = false;`
+  - 44: `bool sensorEnabled = false;`
+  - 45: `bool doorClosed = false;`
+  - 46: `bool closePending = false;`
+  - 47: `bool moving = false;`
+- **`Output`** (struct, `src/LedRules.h:50`)
+  - 51: `Color color;`
+  - 52: `Pattern pattern;`
+  - 53: `const char *meaning;`
+- **`Rgb`** (struct, `src/LedRules.h:58`)
+  - 59: `uint8_t r, g, b;`
 - **`LocalTime`** (struct, `src/LocalTime.h:9`)
   - 10: `bool valid;`
   - 11: `int64_t localEpoch;`
@@ -341,49 +361,56 @@
   - 36: `WifiApi &wifi;`
   - 37: `SystemApi &system;`
   - 38: `IoApi &io;`
-- **`PulseSequencer`** (class, `src/PulseSequencer.h:24`)
-  - 26: `static constexpr uint32_t kDeadTimeMs = 200;`
-  - 27: `static constexpr uint16_t kFullLevel = 1000;`
-  - 43: `static Timing timingFor(const PairOutputSettings &settings, ActuatorCommand command);`
-  - 47: `void start(ActuatorCommand command, const Timing &timing, uint32_t nowMs);`
-  - 50: `void stop(uint32_t nowMs);`
-  - 53: `Levels update(uint32_t nowMs);`
-  - 55: `Phase phase() const {…}`
-  - 57: `ActuatorCommand active() const;`
-  - 59: `uint32_t remainingMs(uint32_t nowMs) const;`
-- **`PulseSequencer::Timing`** (struct, `src/PulseSequencer.h:29`)
-  - 30: `uint32_t durationMs = 0;`
-  - 31: `uint32_t rampMs = 0;`
-  - 32: `uint16_t level = kFullLevel;`
-- **`PulseSequencer::Levels`** (struct, `src/PulseSequencer.h:35`)
-  - 36: `uint16_t open = 0;`
-  - 37: `uint16_t close = 0;`
-- **`PulseSequencer::Phase`** (enum, `src/PulseSequencer.h:40`): Idle, Pulsing, DeadTime
-- **`RelayPair`** (class, `src/RelayPair.h:30`)
-  - 32: `static constexpr char kNvsNamespace[] = "relays";`
-  - 33: `static constexpr uint8_t kPwmResolutionBits = 10;`
-  - 45: `RelayPair(uint8_t relay1Pin, uint8_t relay2Pin, SettingsStore &settings, const TimeKeeper &clock);`
-  - 48: `void begin();`
-  - 50: `void update();`
-  - 51: `void open(const char *source) override;`
-  - 52: `void close(const char *source) override;`
-  - 53: `DoorState state() const override;`
-  - 54: `bool ready() const override {…}`
-  - 55: `void applySettings() override;`
-  - 57: `bool relay1Energized() const;`
-  - 58: `bool relay2Energized() const;`
-  - 59: `Status status() const;`
-  - 60: `ActuatorAction lastAction() const;`
-  - 61: `uint8_t relay1Pin() const {…}`
-  - 62: `uint8_t relay2Pin() const {…}`
-- **`RelayPair::Status`** (struct, `src/RelayPair.h:35`)
-  - 36: `OutputKind kind = OutputKind::Relay;`
-  - 37: `bool pwmReady = false;`
-  - 38: `ActuatorCommand active = ActuatorCommand::None;`
-  - 39: `bool deadTime = false;`
-  - 40: `uint32_t remainingMs = 0;`
-  - 41: `uint16_t level1 = 0;`
-  - 42: `uint16_t level2 = 0;`
+- **`PulseSequencer`** (class, `src/PulseSequencer.h:37`)
+  - 39: `static constexpr uint32_t kDeadTimeMs = 200;`
+  - 40: `static constexpr uint16_t kFullLevel = 1000;`
+  - 56: `static Timing timingFor(const PairOutputSettings &settings, ActuatorCommand command);`
+  - 59: `void resetAt(ActuatorCommand endpoint);`
+  - 65: `void start(ActuatorCommand command, const Timing &full, uint32_t nowMs, ReverseMode mode = ReverseMode::Cut);`
+  - 68: `void stop(uint32_t nowMs);`
+  - 71: `Levels update(uint32_t nowMs);`
+  - 73: `Phase phase() const {…}`
+  - 75: `ActuatorCommand active() const;`
+  - 77: `ActuatorCommand queued() const {…}`
+  - 79: `uint32_t pulseMs() const;`
+  - 81: `uint32_t remainingMs(uint32_t nowMs) const;`
+  - 83: `ActuatorCommand endpoint() const {…}`
+  - 84: `uint32_t travelMs() const {…}`
+- **`PulseSequencer::Timing`** (struct, `src/PulseSequencer.h:42`)
+  - 43: `uint32_t durationMs = 0;`
+  - 44: `uint32_t rampMs = 0;`
+  - 45: `uint16_t level = kFullLevel;`
+- **`PulseSequencer::Levels`** (struct, `src/PulseSequencer.h:48`)
+  - 49: `uint16_t open = 0;`
+  - 50: `uint16_t close = 0;`
+- **`PulseSequencer::Phase`** (enum, `src/PulseSequencer.h:53`): Idle, Pulsing, DeadTime
+- **`RelayPair`** (class, `src/RelayPair.h:32`)
+  - 34: `static constexpr char kNvsNamespace[] = "relays";`
+  - 35: `static constexpr uint8_t kPwmResolutionBits = 10;`
+  - 49: `RelayPair(uint8_t relay1Pin, uint8_t relay2Pin, SettingsStore &settings, const TimeKeeper &clock);`
+  - 52: `void begin();`
+  - 54: `void update();`
+  - 55: `void open(const char *source) override;`
+  - 56: `void close(const char *source) override;`
+  - 57: `DoorState state() const override;`
+  - 58: `bool ready() const override {…}`
+  - 59: `void applySettings() override;`
+  - 61: `bool relay1Energized() const;`
+  - 62: `bool relay2Energized() const;`
+  - 63: `Status status() const;`
+  - 64: `ActuatorAction lastAction() const;`
+  - 65: `uint8_t relay1Pin() const {…}`
+  - 66: `uint8_t relay2Pin() const {…}`
+- **`RelayPair::Status`** (struct, `src/RelayPair.h:37`)
+  - 38: `OutputKind kind = OutputKind::Relay;`
+  - 39: `bool pwmReady = false;`
+  - 40: `ActuatorCommand active = ActuatorCommand::None;`
+  - 41: `bool deadTime = false;`
+  - 42: `ActuatorCommand queued = ActuatorCommand::None;`
+  - 43: `ReverseMode mode = ReverseMode::Wait;`
+  - 44: `uint32_t remainingMs = 0;`
+  - 45: `uint16_t level1 = 0;`
+  - 46: `uint16_t level2 = 0;`
 - **`Scheduler`** (class, `src/Scheduler.h:19`)
   - 21: `using Next = schedule::Next;`
   - 23: `Scheduler(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock);`
@@ -423,64 +450,75 @@
   - 26: `uint16_t maxAngle;`
   - 27: `uint16_t minPulseUs;`
   - 28: `uint16_t maxPulseUs;`
-- **`ActuatorId`** (enum, `src/Settings.h:31`): Servo = 0, Relay1 = 1, Relay2 = 2
-- **`ActuatorCommand`** (enum, `src/Settings.h:35`): None = 0, Open = 1, Close = 2
-- **`InputMode`** (enum, `src/Settings.h:39`): 
-- **`ActuatorSettings`** (struct, `src/Settings.h:44`)
-  - 45: `char name[kIoNameSize];`
-  - 46: `bool enabled;`
-  - 47: `bool scheduled;`
-  - 48: `bool activeLow;`
-- **`InputBinding`** (struct, `src/Settings.h:52`)
-  - 53: `ActuatorCommand action = ActuatorCommand::None;`
-  - 54: `InputMode mode = InputMode::WithReturn;`
-- **`InputSettings`** (struct, `src/Settings.h:57`)
-  - 58: `char name[kIoNameSize];`
-  - 59: `bool holidaysOnly = true;`
-  - 60: `InputBinding bindings[kCommandableCount] = {…}`
-  - 61: `bool enabled = true;`
-  - 64: `bool activeLow = false;`
-- **`OutputKind`** (enum, `src/Settings.h:68`): 
-- **`PairOutputSettings`** (struct, `src/Settings.h:75`)
-  - 76: `static constexpr uint16_t kMinTenths = 1;`
-  - 77: `static constexpr uint16_t kMaxTenths = 6000;`
-  - 78: `static constexpr uint32_t kMinPwmHz = 100;`
-  - 79: `static constexpr uint32_t kMaxPwmHz = 40000;`
-  - 80: `static constexpr uint16_t kMaxRampMs = 10000;`
-  - 82: `uint32_t pwmFrequencyHz = 20000;`
-  - 83: `uint16_t openTenths = 50;`
-  - 84: `uint16_t closeTenths = 50;`
-  - 85: `uint16_t pwmRampMs = 0;`
-  - 86: `OutputKind kind = OutputKind::Relay;`
-  - 87: `bool sameTime = true;`
-  - 88: `uint8_t pwmDutyPercent = 100;`
-  - 90: `uint16_t closePulseTenths() const {…}`
-- **`Settings`** (struct, `src/Settings.h:93`)
-  - 94: `static constexpr size_t kMaxHolidays = 40;`
-  - 95: `static constexpr uint16_t kMinPulseLimitUs = 500;`
-  - 96: `static constexpr uint16_t kMaxPulseLimitUs = 2500;`
-  - 99: `uint16_t servoRange = 360;`
-  - 100: `uint16_t minPulseUs = 500;`
-  - 101: `uint16_t maxPulseUs = 2500;`
-  - 103: `uint16_t openAngle = 90;`
-  - 104: `uint16_t closedAngle = 0;`
-  - 106: `bool scheduleEnabled = false;`
-  - 107: `uint16_t openMinute = 8 * 60;`
-  - 108: `uint16_t closeMinute = 20 * 60;`
-  - 112: `uint8_t openDays = 0b0111110;`
-  - 113: `uint8_t closeDays = 0b0111110;`
-  - 115: `int16_t tzOffsetMin = -180;`
-  - 118: `uint8_t holidayCount = 0;`
-  - 119: `uint32_t holidays[kMaxHolidays] = {…}`
-  - 122: `ActuatorSettings actuators[kActuatorCount] = {…}`
-  - 130: `InputSettings inputs[kInputCount] = {…}`
-  - 139: `bool closeSensorEnabled = false;`
-  - 142: `PairOutputSettings pairOutput;`
-  - 144: `bool isHoliday(uint32_t yyyymmdd) const;`
-  - 145: `const ActuatorSettings &actuator(ActuatorId id) const {…}`
-- **`SettingsApi`** (class, `src/SettingsApi.h:13`)
-  - 15: `SettingsApi(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock);`
-  - 17: `void registerRoutes(SecureWebServer &server);`
+- **`ActuatorId`** (enum, `src/Settings.h:33`): Servo = 0, Relay1 = 1, Relay2 = 2
+- **`ActuatorCommand`** (enum, `src/Settings.h:37`): None = 0, Open = 1, Close = 2
+- **`InputMode`** (enum, `src/Settings.h:41`): 
+- **`ActuatorSettings`** (struct, `src/Settings.h:46`)
+  - 47: `char name[kIoNameSize];`
+  - 48: `bool enabled;`
+  - 49: `bool scheduled;`
+  - 50: `bool activeLow;`
+- **`InputBinding`** (struct, `src/Settings.h:54`)
+  - 55: `ActuatorCommand action = ActuatorCommand::None;`
+  - 56: `InputMode mode = InputMode::WithReturn;`
+- **`InputSettings`** (struct, `src/Settings.h:59`)
+  - 60: `char name[kIoNameSize];`
+  - 61: `bool holidaysOnly = true;`
+  - 62: `InputBinding bindings[kCommandableCount] = {…}`
+  - 63: `bool enabled = true;`
+  - 66: `bool activeLow = false;`
+- **`OutputKind`** (enum, `src/Settings.h:70`): 
+- **`PairOutputSettings`** (struct, `src/Settings.h:77`)
+  - 78: `static constexpr uint16_t kMinTenths = 1;`
+  - 79: `static constexpr uint16_t kMaxTenths = 6000;`
+  - 80: `static constexpr uint32_t kMinPwmHz = 100;`
+  - 81: `static constexpr uint32_t kMaxPwmHz = 40000;`
+  - 82: `static constexpr uint16_t kMaxRampMs = 10000;`
+  - 84: `uint32_t pwmFrequencyHz = 20000;`
+  - 85: `uint16_t openTenths = 50;`
+  - 86: `uint16_t closeTenths = 50;`
+  - 87: `uint16_t pwmRampMs = 0;`
+  - 88: `OutputKind kind = OutputKind::Relay;`
+  - 89: `bool sameTime = true;`
+  - 90: `uint8_t pwmDutyPercent = 100;`
+  - 92: `uint16_t closePulseTenths() const {…}`
+- **`ReverseMode`** (enum, `src/Settings.h:96`): 
+- **`LedSettings`** (struct, `src/Settings.h:104`)
+  - 105: `static constexpr uint8_t kMaxBrightness = 100;`
+  - 106: `static constexpr uint16_t kMinutesPerDay = 24 * 60;`
+  - 107: `uint16_t nightStartMin = 23 * 60;`
+  - 108: `uint16_t nightEndMin = 7 * 60;`
+  - 109: `uint8_t brightnessPct = 5;`
+  - 110: `bool nightOff = false;`
+- **`Settings`** (struct, `src/Settings.h:113`)
+  - 114: `static constexpr size_t kMaxHolidays = 40;`
+  - 115: `static constexpr uint16_t kMinPulseLimitUs = 500;`
+  - 116: `static constexpr uint16_t kMaxPulseLimitUs = 2500;`
+  - 119: `uint16_t servoRange = 360;`
+  - 120: `uint16_t minPulseUs = 500;`
+  - 121: `uint16_t maxPulseUs = 2500;`
+  - 123: `uint16_t openAngle = 90;`
+  - 124: `uint16_t closedAngle = 0;`
+  - 126: `bool scheduleEnabled = false;`
+  - 127: `uint16_t openMinute = 8 * 60;`
+  - 128: `uint16_t closeMinute = 20 * 60;`
+  - 132: `uint8_t openDays = 0b0111110;`
+  - 133: `uint8_t closeDays = 0b0111110;`
+  - 135: `int16_t tzOffsetMin = -180;`
+  - 138: `uint8_t holidayCount = 0;`
+  - 139: `uint32_t holidays[kMaxHolidays] = {…}`
+  - 142: `ActuatorSettings actuators[kActuatorCount] = {…}`
+  - 150: `InputSettings inputs[kInputCount] = {…}`
+  - 160: `bool closeSensorEnabled = false;`
+  - 163: `PairOutputSettings pairOutput;`
+  - 166: `LedSettings led;`
+  - 170: `bool closeSensorOpenLow = false;`
+  - 173: `ReverseMode pairReverse = ReverseMode::Wait;`
+  - 175: `bool isHoliday(uint32_t yyyymmdd) const;`
+  - 176: `const ActuatorSettings &actuator(ActuatorId id) const {…}`
+- **`SettingsApi`** (class, `src/SettingsApi.h:15`)
+  - 17: `SettingsApi(SettingsStore &settings, ActuatorBank &actuators, TimeKeeper &clock);`
+  - 19: `void registerRoutes(SecureWebServer &server);`
 - **`SettingsV2`** (struct, `src/SettingsMigration.h:26`)
   - 27: `uint16_t servoRange;`
   - 28: `uint16_t minPulseUs;`
@@ -608,30 +646,95 @@
   - 174: `InputV7 inputs[3];`
   - 175: `bool closeSensorEnabled;`
   - 176: `PairOutputV6 pairOutput;`
-- **`InputV8`** (struct, `src/SettingsMigration.h:181`)
-  - 182: `char name[25];`
-  - 183: `bool holidaysOnly;`
-  - 184: `BindingV3 bindings[2];`
-  - 185: `bool enabled;`
-  - 186: `bool activeLow;`
-- **`SettingsV8`** (struct, `src/SettingsMigration.h:188`)
-  - 189: `uint16_t servoRange;`
-  - 190: `uint16_t minPulseUs;`
-  - 191: `uint16_t maxPulseUs;`
-  - 192: `uint16_t openAngle;`
-  - 193: `uint16_t closedAngle;`
-  - 194: `bool scheduleEnabled;`
-  - 195: `uint16_t openMinute;`
-  - 196: `uint16_t closeMinute;`
-  - 197: `uint8_t openDays;`
-  - 198: `uint8_t closeDays;`
-  - 199: `int16_t tzOffsetMin;`
-  - 200: `uint8_t holidayCount;`
-  - 201: `uint32_t holidays[40];`
-  - 202: `ActuatorV3 actuators[3];`
-  - 203: `InputV8 inputs[3];`
-  - 204: `bool closeSensorEnabled;`
-  - 205: `PairOutputV6 pairOutput;`
+- **`InputV8`** (struct, `src/SettingsMigration.h:180`)
+  - 181: `char name[25];`
+  - 182: `bool holidaysOnly;`
+  - 183: `BindingV3 bindings[2];`
+  - 184: `bool enabled;`
+  - 185: `bool activeLow;`
+- **`SettingsV8`** (struct, `src/SettingsMigration.h:187`)
+  - 188: `uint16_t servoRange;`
+  - 189: `uint16_t minPulseUs;`
+  - 190: `uint16_t maxPulseUs;`
+  - 191: `uint16_t openAngle;`
+  - 192: `uint16_t closedAngle;`
+  - 193: `bool scheduleEnabled;`
+  - 194: `uint16_t openMinute;`
+  - 195: `uint16_t closeMinute;`
+  - 196: `uint8_t openDays;`
+  - 197: `uint8_t closeDays;`
+  - 198: `int16_t tzOffsetMin;`
+  - 199: `uint8_t holidayCount;`
+  - 200: `uint32_t holidays[40];`
+  - 201: `ActuatorV3 actuators[3];`
+  - 202: `InputV8 inputs[3];`
+  - 203: `bool closeSensorEnabled;`
+  - 204: `PairOutputV6 pairOutput;`
+- **`LedV9`** (struct, `src/SettingsMigration.h:208`)
+  - 209: `uint16_t nightStartMin;`
+  - 210: `uint16_t nightEndMin;`
+  - 211: `uint8_t brightnessPct;`
+  - 212: `bool nightOff;`
+- **`SettingsV9`** (struct, `src/SettingsMigration.h:214`)
+  - 215: `uint16_t servoRange;`
+  - 216: `uint16_t minPulseUs;`
+  - 217: `uint16_t maxPulseUs;`
+  - 218: `uint16_t openAngle;`
+  - 219: `uint16_t closedAngle;`
+  - 220: `bool scheduleEnabled;`
+  - 221: `uint16_t openMinute;`
+  - 222: `uint16_t closeMinute;`
+  - 223: `uint8_t openDays;`
+  - 224: `uint8_t closeDays;`
+  - 225: `int16_t tzOffsetMin;`
+  - 226: `uint8_t holidayCount;`
+  - 227: `uint32_t holidays[40];`
+  - 228: `ActuatorV3 actuators[3];`
+  - 229: `InputV8 inputs[3];`
+  - 230: `bool closeSensorEnabled;`
+  - 231: `PairOutputV6 pairOutput;`
+  - 232: `LedV9 led;`
+- **`SettingsV10`** (struct, `src/SettingsMigration.h:236`)
+  - 237: `uint16_t servoRange;`
+  - 238: `uint16_t minPulseUs;`
+  - 239: `uint16_t maxPulseUs;`
+  - 240: `uint16_t openAngle;`
+  - 241: `uint16_t closedAngle;`
+  - 242: `bool scheduleEnabled;`
+  - 243: `uint16_t openMinute;`
+  - 244: `uint16_t closeMinute;`
+  - 245: `uint8_t openDays;`
+  - 246: `uint8_t closeDays;`
+  - 247: `int16_t tzOffsetMin;`
+  - 248: `uint8_t holidayCount;`
+  - 249: `uint32_t holidays[40];`
+  - 250: `ActuatorV3 actuators[3];`
+  - 251: `InputV8 inputs[3];`
+  - 252: `bool closeSensorEnabled;`
+  - 253: `PairOutputV6 pairOutput;`
+  - 254: `LedV9 led;`
+  - 255: `bool closeSensorOpenLow;`
+- **`SettingsV11`** (struct, `src/SettingsMigration.h:260`)
+  - 261: `uint16_t servoRange;`
+  - 262: `uint16_t minPulseUs;`
+  - 263: `uint16_t maxPulseUs;`
+  - 264: `uint16_t openAngle;`
+  - 265: `uint16_t closedAngle;`
+  - 266: `bool scheduleEnabled;`
+  - 267: `uint16_t openMinute;`
+  - 268: `uint16_t closeMinute;`
+  - 269: `uint8_t openDays;`
+  - 270: `uint8_t closeDays;`
+  - 271: `int16_t tzOffsetMin;`
+  - 272: `uint8_t holidayCount;`
+  - 273: `uint32_t holidays[40];`
+  - 274: `ActuatorV3 actuators[3];`
+  - 275: `InputV8 inputs[3];`
+  - 276: `bool closeSensorEnabled;`
+  - 277: `PairOutputV6 pairOutput;`
+  - 278: `LedV9 led;`
+  - 279: `bool closeSensorOpenLow;`
+  - 280: `uint8_t pairReverse;`
 - **`SettingsStore`** (class, `src/SettingsStore.h:12`)
   - 14: `static constexpr char kNvsNamespace[] = "servo-cfg";`
   - 16: `void begin();`
@@ -668,14 +771,12 @@
   - 40: `const char *error;`
   - 41: `uint32_t ip;`
   - 42: `int8_t rssi;`
-- **`StatusLed`** (class, `src/StatusLed.h:10`)
-  - 20: `StatusLed(uint8_t pin, uint8_t brightnessPercent) : pin_(pin), brightness_(brightnessPercent) {…}`
-  - 22: `void begin();`
-  - 23: `void show(const Color &color, Pattern pattern, uint32_t nowMs);`
-- **`StatusLed::Color`** (struct, `src/StatusLed.h:12`)
-  - 13: `uint8_t r, g, b;`
-  - 14: `bool operator==(const Color &o) const {…}`
-- **`StatusLed::Pattern`** (enum, `src/StatusLed.h:17`): Solid, SlowBlink
+- **`StatusLed`** (class, `src/StatusLed.h:13`)
+  - 15: `using Pattern = led_rules::Pattern;`
+  - 17: `explicit StatusLed(uint8_t pin) : pin_(pin) {…}`
+  - 19: `void begin();`
+  - 21: `void setBrightness(uint8_t percent) {…}`
+  - 22: `void show(const led_rules::Rgb &color, Pattern pattern, uint32_t nowMs);`
 - **`SystemApi`** (class, `src/SystemApi.h:21`)
   - 23: `SystemApi(FactoryReset &factoryReset, FirmwareUpdater &firmware, WebAuth &auth, UserAccount &users);`
   - 25: `void registerRoutes(SecureWebServer &server);`
@@ -764,13 +865,13 @@
   - auxiliares: allowed:7, parseRole:11, roleName:24, roleLabel:26, validUserPassword:28
 - `src/ActuatorBank.cpp`: idName:20, at:29, isEnabled:33, stateOf:39, closePending:45, command:50, commandScheduled:94, commandAll:103, applySettings:112, update:122
   - auxiliares: commandResultName:5
-- `src/App.cpp`: begin:40, update:66, stationConnected:87, updateStatusLed:97, printHeartbeat:109, printSummary:125, serviceConsole:200
+- `src/App.cpp`: begin:40, update:68, ledInputs:90, updateStatusLed:122, printHeartbeat:140, printSummary:156, serviceConsole:235
 - `src/CloseInterlock.cpp`: defer:3, cancel:7, isPending:11, anyPending:15, release:22
-- `src/CloseSensor.cpp`: begin:5, update:11
+- `src/CloseSensor.cpp`: begin:5, applySettings:13, update:21
 - `src/DebouncedInput.cpp`: begin:3, update:10
 - `src/DoorController.cpp`: stateName:12, begin:21, set:40, open:56, close:58, manual:62, applySettings:66, state:74, lastAction:79
 - `src/Ds3231.cpp`: begin:18, present:27, read:33, write:42, readRegisters:62, writeRegisters:72
-- `src/FactoryReset.cpp`: scopeName:36, begin:45, request:54, readPin:63, update:115, perform:130
+- `src/FactoryReset.cpp`: stage:36, scopeName:46, begin:55, request:64, readPin:73, update:125, perform:140
   - auxiliares: clearNamespace:27
 - `src/FirmwareUpdater.cpp`: resultText:52, configured:66, begin:68, update:81, reset:106, start:119, parseHeader:149, write:169, finish:195, abort:228
   - auxiliares: readLe32:24, readLe16:29, verifySignature:31
@@ -782,17 +883,19 @@
   - auxiliares: levelText:11
 - `src/InputRules.cpp`: —
   - auxiliares: isActiveLevel:5, commandOnEdge:7, isActive:14
-- `src/IoApi.cpp`: registerRoutes:100, writeStatus:107, sendIo:171, getIo:225, postIo:227
-  - auxiliares: commandName:20, modeName:29, parseBinding:32, readName:62, readFlag:70, readNumber:78, kindName:88
+- `src/IoApi.cpp`: registerRoutes:120, writeStatus:127, sendIo:195, getIo:251, postIo:253
+  - auxiliares: commandName:20, modeName:29, parseBinding:32, readName:62, readFlag:70, readNumber:78, kindName:88, reverseName:90, parseReverse:99
 - `src/JsonWriter.cpp`: beginObject:7, beginArray:9, open:11, end:23, prefix:32, string:43, number:48, boolean:55, quoted:60, append:76, append:78, flush:89, finish:95
+- `src/LedRules.cpp`: —
+  - auxiliares: table:6, decide:32, rgb:57, colorName:71, patternName:85, inNightWindow:94
 - `src/LocalTime.cpp`: invalid:14, fromLocalEpoch:20, format:52
   - auxiliares: floorDiv:9, floorMod:11
 - `src/main.cpp`: —
-  - auxiliares: setup:137, loop:143
+  - auxiliares: setup:132, loop:138
 - `src/PanelApi.cpp`: registerRoutes:18, getState:27, postDoor:29, sendState:100
-- `src/PulseSequencer.cpp`: timingFor:3, start:14, stop:30, update:36, active:60, remainingMs:69, begin:85, finish:93, levelAt:100
-- `src/RelayPair.cpp`: begin:22, update:42, open:52, close:57, state:62, relay1Energized:67, relay2Energized:72, status:77, lastAction:90, applySettings:95, command:123, setupHardware:141, writeLevels:183, dutyFor:204
-  - auxiliares: writeRelay:10, kindName:16
+- `src/PulseSequencer.cpp`: timingFor:3, resetAt:14, start:19, stop:38, update:44, active:71, pulseMs:80, remainingMs:89, schedule:105, begin:134, finish:142, arrive:161, levelAt:166
+- `src/RelayPair.cpp`: begin:31, update:56, open:71, close:76, state:81, relay1Energized:86, relay2Energized:91, status:96, lastAction:111, applySettings:116, command:145, setupHardware:175, writeLevels:217, dutyFor:238
+  - auxiliares: writeRelay:10, kindName:16, reverseName:18
 - `src/RtcCodec.cpp`: —
   - auxiliares: toBcd:11, fromBcd:14, isLeap:20, daysInMonth:22, daysFromCivil:29, encode:40, decode:53
 - `src/Scheduler.cpp`: update:8, runMinute:36, next:52, todayIsHoliday:57
@@ -802,15 +905,15 @@
   - auxiliares: sendLoginPage:25
 - `src/ServoController.cpp`: calibration:9, setCalibration:14, begin:22, attachPwm:31, setTarget:46, update:53, writeAngle:101
 - `src/Settings.cpp`: isHoliday:5
-  - auxiliares: isValidDate:9, isSupportedServoRange:20, isValidIoName:24, validateIo:35, validatePairOutput:52, normalizeSettings:74
-- `src/SettingsApi.cpp`: registerRoutes:56, sendSettings:67, getSettings:100, postSettings:104, postTime:165
-  - auxiliares: readUnsigned:21, readFlag:28, readClock:33, readHolidays:38
+  - auxiliares: isValidDate:9, isSupportedServoRange:20, isValidIoName:24, validateIo:35, validatePairOutput:52, validateLed:74, normalizeSettings:85
+- `src/SettingsApi.cpp`: registerRoutes:57, sendSettings:70, getSettings:111, postSettings:115, postLed:176, postTime:202
+  - auxiliares: readUnsigned:22, readFlag:29, readClock:34, readHolidays:39
 - `src/SettingsMigration.cpp`: —
-  - auxiliares: nextDays:53, copyCommon:57, toBinding:77, fromV2:84, fromV3:96, copyIo:125, fromV4:144, fromV5Layout:153, fromV5:173, fromV6Layout:177, fromV6:190, fromV7:192, migrate:200
+  - auxiliares: nextDays:58, copyCommon:62, toBinding:82, fromV2:89, fromV3:102, copyIo:131, fromV4:150, fromV5Layout:159, fromV5:179, fromV6Layout:183, fromV6:196, fromV7Layout:200, fromV7:207, fromV8Layout:211, fromV8:218, fromV9Layout:222, fromV9:233, fromV10:236, migrate:243
 - `src/SettingsStore.cpp`: begin:13, get:50, save:55, writeLocked:60
 - `src/StationManager.cpp`: isSupportedAuth:34, authName:48, linkStateName:62, scanStateName:72, wipe:82, requestScan:86, requestConnect:98, requestForget:114, status:122, copyNetworks:127, begin:136, update:160, publishStatus:167, handleRequests:192, startScan:243, serviceScan:266, startAttempt:314, scheduleRetry:321, attemptFailed:327, saveCredentials:352, serviceLink:358
   - auxiliares: reasonText:13
-- `src/StatusLed.cpp`: begin:3, show:7, write:21
+- `src/StatusLed.cpp`: begin:3, show:7, write:24
 - `src/SystemApi.cpp`: registerRoutes:36, writeUser:47, writeStatus:53, confirmPassword:74, postFactoryReset:96, postUser:122, postFirmware:166, receiveFirmware:191
   - auxiliares: statusFor:17
 - `src/TimeKeeper.cpp`: begin:10, update:37, loadFromRtc:62, writeToRtc:98, onNtpSync:113, submitBrowserTime:123, utcNow:137, now:142, sourceName:149, rtcStateName:160
@@ -835,6 +938,7 @@ Niveles (`SERVO_LOG_LEVEL` en platformio.ini): E=error, W=aviso, I=información,
 - `[estado]`: App.cpp
 - `[hora]`: SettingsApi.cpp (I), TimeKeeper.cpp (I)
 - `[horario]`: Scheduler.cpp (I)
+- `[led]`: App.cpp (I)
 - `[mdns]`: App.cpp (W)
 - `[ota]`: FirmwareUpdater.cpp (EWI)
 - `[puerta]`: DoorController.cpp (I)
@@ -849,10 +953,10 @@ Niveles (`SERVO_LOG_LEVEL` en platformio.ini): E=error, W=aviso, I=información,
 
 ## Web (`web/` → `src/WebAssets.h` generado por `tools/build_web.py`)
 
-- IDs de `web/index.html`: `dot`:9, `link`:9, `who`:10, `logout`:10, `tabs`:13, `tabControl`:14, `tabSchedule`:15, `tabIo`:16, `tabSettings`:17, `apBanner`:19, `paneControl`:21, `pendingBanner`:22, `noActuators`:23, `allCard`:24, `btnOpenAll`:27, `btnCloseAll`:28, `servoBox`:32, `servoName`:34, `servoPending`:34, `stateLabel`:35, `angleNow`:36, `angleTarget`:36, `legOpen`:37, `legClosed`:38, `btnOpen`:42, `btnClose`:43, `relays`:47, `ioCard`:49, `sensorList`:51, `sensorText`:51, `sensorTag`:51, `inputsList`:52, `iClock`:57, `iNext`:58, `iToday`:59, `lastBox`:60, `iLast`:60, `relayLastBox`:61, `iRelayLast`:61, `manualCard`:65, `angleValue`:67, `angle`:68, `scale`:69, `paneSchedule`:73, `sEnabled`:76, `sOpen`:78, `sClose`:79, `sOpenDays`:83, `sCloseDays`:86, `schedTargets`:88, `hDate`:94, `hAdd`:95, `hList`:96, `saveSchedule`:99, `scheduleMsg`:100, `paneIo`:103, `ioSensor`:107, `ioActuators`:113, `poKind`:120, `poOpen`:121, `poClose`:122, `poSame`:123, `poPwm`:124, `poHz`:125, `poDuty`:126, `poRamp`:127, `ioInputs`:135, `saveIo`:138, `ioMsg`:139, `paneSettings`:142, `sTypeLabel`:145, `sType`:146, `sTypeHint`:147, `aOpen`:149, `aOpenUse`:150, `aClosed`:151, `aClosedUse`:152, `pMin`:155, `pMax`:156, `pReset`:157, `saveServo`:159, `servoMsg`:160, `clockInfo`:165, `syncTime`:166, `staStatus`:171, `apStatus`:172, `scan`:173, `nets`:174, `joinForm`:175, `joinSsid`:176, `joinPass`:178, `forget`:181, `fwInfo`:186, `fwFile`:188, `fwPass`:190, `fwBtn`:191, `fwMsg`:192, `uStatus`:197, `uPass`:199, `uPass2`:200, `uAdmin`:202, `uSave`:204, `uDisable`:205, `uMsg`:207, `rPin`:214, `rWifiHold`:214, `rAllHold`:214, `rPass`:216, `rWifiBtn`:218, `rAllBtn`:219, `rMsg`:221, `error`:227
+- IDs de `web/index.html`: `dot`:9, `link`:9, `who`:10, `logout`:10, `tabs`:13, `tabControl`:14, `tabSchedule`:15, `tabIo`:16, `tabSettings`:17, `apBanner`:19, `paneControl`:21, `pendingBanner`:22, `noActuators`:23, `allCard`:24, `btnOpenAll`:27, `btnCloseAll`:28, `servoBox`:32, `servoName`:34, `servoPending`:34, `stateLabel`:35, `angleNow`:36, `angleTarget`:36, `legOpen`:37, `legClosed`:38, `btnOpen`:42, `btnClose`:43, `relays`:47, `ioCard`:49, `sensorList`:51, `sensorText`:51, `sensorTag`:51, `inputsList`:52, `iClock`:57, `iNext`:58, `iToday`:59, `lastBox`:60, `iLast`:60, `relayLastBox`:61, `iRelayLast`:61, `manualCard`:65, `angleValue`:67, `angle`:68, `scale`:69, `paneSchedule`:73, `sEnabled`:76, `sOpen`:78, `sClose`:79, `sOpenDays`:83, `sCloseDays`:86, `schedTargets`:88, `hDate`:94, `hAdd`:95, `hList`:96, `saveSchedule`:99, `scheduleMsg`:100, `paneIo`:103, `ioSensor`:107, `ioActuators`:113, `poKind`:120, `poOpen`:121, `poClose`:122, `poSame`:123, `poMode`:125, `poPwm`:127, `poHz`:128, `poDuty`:129, `poRamp`:130, `ioInputs`:138, `saveIo`:141, `ioMsg`:142, `paneSettings`:145, `sTypeLabel`:148, `sType`:149, `sTypeHint`:150, `aOpen`:152, `aOpenUse`:153, `aClosed`:154, `aClosedUse`:155, `pMin`:158, `pMax`:159, `pReset`:160, `saveServo`:162, `servoMsg`:163, `ledBrightValue`:169, `ledBright`:170, `ledNight`:171, `ledFrom`:172, `ledTo`:173, `saveLed`:174, `ledMsg`:175, `clockInfo`:180, `syncTime`:181, `staStatus`:186, `apStatus`:187, `scan`:188, `nets`:189, `joinForm`:190, `joinSsid`:191, `joinPass`:193, `forget`:196, `fwInfo`:201, `fwFile`:203, `fwPass`:205, `fwBtn`:206, `fwMsg`:207, `uStatus`:212, `uPass`:214, `uPass2`:215, `uAdmin`:217, `uSave`:219, `uDisable`:220, `uMsg`:222, `rPin`:229, `rWifiHold`:229, `rAllHold`:229, `rPass`:231, `rWifiBtn`:233, `rAllBtn`:234, `rMsg`:236, `error`:242
 - IDs de `web/login.html`: `user`:10, `password`:12
-- Funciones de `web/app.js`: `request`:55, `post`:73, `showToast`:83, `setMsg`:95, `selectTab`:104, `applyRole`:115, `buildScale`:132, `friendlyAt`:146, `friendlyDate`:160, `tzLabel`:165, `renderSta`:173, `renderAp`:186, `render`:203, `sourceLabel`:299, `relayTag`:309, `pulseText`:318, `renderRelays`:326, `renderInputs`:389, `renderPending`:420, `checkbox`:432, `nameField`:444, `select`:460, `hint`:473, `renderIo`:480, `updatePairForm`:572, `readTenths`:579, `readInt`:587, `pairParams`:595, `saveIo`:620, `sendDoor`:657, `reportCommand`:670, `queueAngle`:686, `buildDays`:701, `readDays`:717, `writeDays`:723, `renderHolidays`:727, `buildTypes`:756, `setPulseInputs`:769, `selectType`:777, `renderSettings`:792, `settingsParams`:809, `saveSettings`:819, `saveSchedule`:829, `saveServo`:841, `addHoliday`:860, `syncTime`:873, `renderUser`:885, `saveUser`:894, `factoryReset`:922, `renderFirmware`:945, `updateFirmware`:956, `signalLabel`:983, `selectNetwork`:988, `renderNetworks`:996, `scanNetworks`:1022, `joinNetwork`:1057, `forgetNetwork`:1071, `poll`:1081
-- Endpoints usados por el JS: `/api/door`, `/api/factory-reset`, `/api/firmware`, `/api/io`, `/api/settings`, `/api/state`, `/api/time`, `/api/user`, `/api/wifi/connect`, `/api/wifi/forget`, `/api/wifi/networks`, `/api/wifi/scan`, `/logout`
+- Funciones de `web/app.js`: `request`:56, `post`:74, `showToast`:84, `setMsg`:96, `selectTab`:105, `applyRole`:116, `buildScale`:133, `friendlyAt`:147, `friendlyDate`:161, `tzLabel`:166, `renderSta`:174, `renderAp`:187, `render`:204, `sourceLabel`:300, `relayTag`:310, `pulseText`:320, `renderRelays`:331, `renderInputs`:394, `renderPending`:425, `checkbox`:437, `nameField`:449, `select`:465, `hint`:478, `renderIo`:485, `updatePairForm`:587, `readTenths`:594, `readInt`:602, `pairParams`:610, `saveIo`:635, `sendDoor`:672, `reportCommand`:685, `queueAngle`:701, `buildDays`:716, `readDays`:732, `writeDays`:738, `renderHolidays`:742, `buildTypes`:771, `setPulseInputs`:784, `selectType`:792, `renderSettings`:807, `renderLed`:825, `updateLedForm`:835, `saveLed`:840, `settingsParams`:857, `saveSettings`:867, `saveSchedule`:877, `saveServo`:889, `addHoliday`:908, `syncTime`:921, `renderUser`:933, `saveUser`:942, `factoryReset`:970, `renderFirmware`:993, `updateFirmware`:1004, `signalLabel`:1031, `selectNetwork`:1036, `renderNetworks`:1044, `scanNetworks`:1070, `joinNetwork`:1105, `forgetNetwork`:1119, `poll`:1129
+- Endpoints usados por el JS: `/api/door`, `/api/factory-reset`, `/api/firmware`, `/api/io`, `/api/led`, `/api/settings`, `/api/state`, `/api/time`, `/api/user`, `/api/wifi/connect`, `/api/wifi/forget`, `/api/wifi/networks`, `/api/wifi/scan`, `/logout`
 
 ## `include/secrets.h` (generado, no versionar)
 

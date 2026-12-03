@@ -19,6 +19,18 @@ static void test_valid_dates() {
   TEST_ASSERT_FALSE(isValidDate(20230101));  // antes de 2024
 }
 
+// Valor de fábrica: la Entrada 1 (alarma) cierra el servo y el par al activarse y
+// los abre al desactivarse.
+static void test_default_alarm_closes_and_reopens_both() {
+  const Settings s;
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[0].action);
+  TEST_ASSERT_EQUAL(InputMode::WithReturn, s.inputs[0].bindings[0].mode);
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[1].action);
+  TEST_ASSERT_EQUAL(InputMode::WithReturn, s.inputs[0].bindings[1].mode);
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[1].bindings[1].action);
+  TEST_ASSERT_FALSE(s.closeSensorOpenLow);  // puerta cerrada con el pin en BAJO
+}
+
 static void test_defaults_are_valid() {
   Settings s;
   TEST_ASSERT_NULL(normalizeSettings(s, 0));
@@ -359,6 +371,163 @@ static void test_migrates_v7_blob() {
   TEST_ASSERT_NULL(normalizeSettings(s, 0));
 }
 
+static void test_migrates_v8_blob() {
+  using namespace settings_migration;
+  SettingsV8 old{};
+  old.servoRange = 90;
+  old.minPulseUs = 1000;
+  old.maxPulseUs = 2000;
+  old.openAngle = 80;
+  old.closedAngle = 10;
+  old.openMinute = 8 * 60;
+  old.closeMinute = 20 * 60;
+  old.openDays = 0b0111110;
+  old.closeDays = 0b1111111;
+  old.tzOffsetMin = -180;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Servo" : i == 1 ? "Motor" : "Freno");
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "Barrera" : "Llave");
+  old.inputs[0].bindings[1] = {2, 1};  // Alarma -> relés cerrar, solo al activarse
+  old.inputs[0].enabled = true;
+  old.inputs[0].activeLow = true;      // alarma activada con valor BAJO
+  old.inputs[1].enabled = false;
+  old.inputs[2].enabled = true;
+  old.closeSensorEnabled = true;
+  old.pairOutput.pwmFrequencyHz = 20000;
+  old.pairOutput.openTenths = 30;
+  old.pairOutput.closeTenths = 40;
+  old.pairOutput.pwmDutyPercent = 100;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(8, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(80, s.openAngle);
+  TEST_ASSERT_EQUAL_STRING("Alarma", s.inputs[0].name);
+  TEST_ASSERT_TRUE(s.inputs[0].activeLow);   // se conserva el nivel activo
+  TEST_ASSERT_FALSE(s.inputs[2].activeLow);
+  TEST_ASSERT_FALSE(s.inputs[1].enabled);
+  // La configuración guardada manda sobre el nuevo valor de fábrica (con vuelta).
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close, s.inputs[0].bindings[1].action);
+  TEST_ASSERT_EQUAL(InputMode::HighOnly, s.inputs[0].bindings[1].mode);
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.inputs[0].bindings[0].action);
+  TEST_ASSERT_TRUE(s.closeSensorEnabled);
+  TEST_ASSERT_EQUAL_UINT16(40, s.pairOutput.closeTenths);
+  // Nuevo en v9: LED con sus valores por defecto.
+  const LedSettings defaults;
+  TEST_ASSERT_EQUAL_UINT8(defaults.brightnessPct, s.led.brightnessPct);
+  TEST_ASSERT_FALSE(s.led.nightOff);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v9_blob() {
+  using namespace settings_migration;
+  SettingsV9 old{};
+  old.servoRange = 180;
+  old.minPulseUs = 500;
+  old.maxPulseUs = 2500;
+  old.openAngle = 120;
+  old.closedAngle = 0;
+  old.openMinute = 8 * 60;
+  old.closeMinute = 20 * 60;
+  old.openDays = 0b1111111;
+  old.closeDays = 0b1111111;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Servo" : i == 1 ? "Motor" : "Freno");
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "B" : "C");
+  old.inputs[0].activeLow = true;
+  old.closeSensorEnabled = true;
+  old.pairOutput.pwmFrequencyHz = 20000;
+  old.pairOutput.openTenths = 50;
+  old.pairOutput.closeTenths = 50;
+  old.pairOutput.pwmDutyPercent = 100;
+  old.led.brightnessPct = 40;
+  old.led.nightOff = true;
+  old.led.nightStartMin = 22 * 60;
+  old.led.nightEndMin = 6 * 60;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(9, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(120, s.openAngle);
+  TEST_ASSERT_TRUE(s.inputs[0].activeLow);
+  TEST_ASSERT_TRUE(s.closeSensorEnabled);
+  TEST_ASSERT_EQUAL_UINT8(40, s.led.brightnessPct);  // el LED se conserva
+  TEST_ASSERT_TRUE(s.led.nightOff);
+  TEST_ASSERT_EQUAL_UINT16(22 * 60, s.led.nightStartMin);
+  TEST_ASSERT_EQUAL_UINT16(6 * 60, s.led.nightEndMin);
+  // Nuevo en v10: puerta cerrada con el pin en BAJO, como funcionaba antes.
+  TEST_ASSERT_FALSE(s.closeSensorOpenLow);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_migrates_v10_blob() {
+  using namespace settings_migration;
+  SettingsV10 old{};
+  old.servoRange = 180;
+  old.minPulseUs = 500;
+  old.maxPulseUs = 2500;
+  old.openAngle = 120;
+  old.closedAngle = 0;
+  old.openMinute = 8 * 60;
+  old.closeMinute = 20 * 60;
+  old.openDays = 0b1111111;
+  old.closeDays = 0b1111111;
+  for (int i = 0; i < 3; ++i) strcpy(old.actuators[i].name, i == 0 ? "Servo" : i == 1 ? "Motor" : "Freno");
+  for (int i = 0; i < 3; ++i) strcpy(old.inputs[i].name, i == 0 ? "Alarma" : i == 1 ? "B" : "C");
+  old.closeSensorEnabled = true;
+  old.pairOutput.pwmFrequencyHz = 20000;
+  old.pairOutput.openTenths = 70;
+  old.pairOutput.closeTenths = 50;
+  old.pairOutput.pwmDutyPercent = 100;
+  old.led.brightnessPct = 30;
+  old.closeSensorOpenLow = true;
+  uint8_t blob[sizeof(old)];
+  memcpy(blob, &old, sizeof(old));
+
+  Settings s;
+  TEST_ASSERT_TRUE(migrate(10, blob, sizeof(blob), s));
+  TEST_ASSERT_EQUAL_UINT16(120, s.openAngle);
+  TEST_ASSERT_EQUAL_UINT16(70, s.pairOutput.openTenths);
+  TEST_ASSERT_EQUAL_UINT8(30, s.led.brightnessPct);
+  TEST_ASSERT_TRUE(s.closeSensorOpenLow);  // la polaridad se conserva
+  // Nuevo en v11: «Esperar», el valor de fábrica.
+  TEST_ASSERT_EQUAL(ReverseMode::Wait, s.pairReverse);
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_reverse_mode_validation() {
+  Settings s;
+  TEST_ASSERT_EQUAL(ReverseMode::Wait, s.pairReverse);  // de fábrica
+  s.pairReverse = ReverseMode::Return;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.pairReverse = ReverseMode::Cut;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.pairReverse = static_cast<ReverseMode>(3);
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+}
+
+static void test_led_validation() {
+  Settings s;
+  TEST_ASSERT_EQUAL_UINT8(5, s.led.brightnessPct);
+  s.led.brightnessPct = 100;
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.led.brightnessPct = 0;  // apagado: válido
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+  s.led.brightnessPct = 101;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+
+  s = Settings{};
+  s.led.nightStartMin = 24 * 60;
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+
+  s = Settings{};
+  s.led.nightOff = true;
+  s.led.nightStartMin = s.led.nightEndMin = 600;  // franja vacía
+  TEST_ASSERT_NOT_NULL(normalizeSettings(s, 0));
+  s.led.nightOff = false;  // sin modo noche da igual
+  TEST_ASSERT_NULL(normalizeSettings(s, 0));
+}
+
 static void test_pair_output_validation() {
   Settings s;
   s.pairOutput.openTenths = 0;  // menos de 0,1 s
@@ -465,6 +634,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_valid_dates);
   RUN_TEST(test_defaults_are_valid);
+  RUN_TEST(test_default_alarm_closes_and_reopens_both);
   RUN_TEST(test_rejects_inconsistent_values);
   RUN_TEST(test_sorts_dedups_and_drops_past_dates);
   RUN_TEST(test_migrates_v2_blob);
@@ -473,6 +643,11 @@ int main() {
   RUN_TEST(test_migrates_v5_blob);
   RUN_TEST(test_migrates_v6_blob);
   RUN_TEST(test_migrates_v7_blob);
+  RUN_TEST(test_migrates_v8_blob);
+  RUN_TEST(test_migrates_v9_blob);
+  RUN_TEST(test_migrates_v10_blob);
+  RUN_TEST(test_reverse_mode_validation);
+  RUN_TEST(test_led_validation);
   RUN_TEST(test_pair_output_validation);
   RUN_TEST(test_migration_keeps_holidays_only_alarm);
   RUN_TEST(test_io_names_and_bindings);

@@ -22,7 +22,7 @@
 | 02 | 3V3 | | |
 | 03 | RST | EN / Reset | |
 | 04 | GPIO 4 | ADC1_CH3, Touch 4 | **Entrada 1** (antigua alarma) |
-| 05 | GPIO 5 | ADC1_CH4, Touch 5 | **Sensor de cierre** (activado = BAJO) |
+| 05 | GPIO 5 | ADC1_CH4, Touch 5 | **Sensor de cierre** (polaridad elegible; por defecto BAJO = puerta cerrada) |
 | 06 | GPIO 6 | ADC1_CH5, Touch 6 | **Entrada 2** |
 | 07 | GPIO 7 | ADC1_CH6, Touch 7 | **Entrada 3** |
 | 08 | GPIO 15 | ADC2_CH4, XTAL_32K_P | libre |
@@ -90,7 +90,7 @@
 | Función | GPIO | Conector | Por qué |
 |---|---:|---|---|
 | Entradas 1–3 | 4, 6, 7 | J1 pines 04, 06, 07 | Sin función especial. La 1 conserva GPIO4 (antigua alarma) |
-| Sensor de cierre | 5 | J1 pin 05 | Entre las entradas; activado = BAJO (pull-up interno: cable cortado = no activado) |
+| Sensor de cierre | 5 | J1 pin 05 | Entre las entradas; por defecto BAJO = puerta cerrada (pull-up interno: cable cortado = puerta abierta; invertible en la web) |
 | Relé 1, relé 2 (par por pulsos, relé o PWM) | 17, 18 | J1 pines 10–11 | Seguidos, sin función especial en uso (UART1 no se usa) ni pines de arranque; cualquier GPIO admite LEDC (PWM) |
 | Servo | 14 | J1 pin 20 | Al lado de 5V (pin 21) y GND (pin 22): señal y masa del servo juntas |
 | Valores de fábrica | 13 | J1 pin 19 | Cerca de GND; pulsador a GND (pull-up interno) |

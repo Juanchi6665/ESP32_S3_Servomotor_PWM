@@ -78,9 +78,7 @@ static_assert(board::isGeneralPurpose(kServoPin) && board::isGeneralPurpose(kInp
                   board::isGeneralPurpose(kRtcSclPin) && board::isGeneralPurpose(kFactoryResetPin),
               "GPIO no recomendado para esta placa: consulta docs/PINOUT.md");
 static_assert(board::isOnboardRgbLed(kStatusLedPin), "El LED de estado es el RGB integrado (48 o 38)");
-constexpr uint8_t kStatusLedBrightnessPct = 5; // brillo máximo = 100 (0 = apagado)
-constexpr StatusLed::Color kLedTurquoise = {64, 224, 208};  // AP encendido
-constexpr StatusLed::Color kLedGreen = {0, 255, 0};         // AP apagado
+// El brillo (5 % de fábrica) y el modo noche se ajustan en la web (Ajustes → LED).
 
 // Punto de acceso. El nombre y la clave están en secrets.h.
 constexpr uint8_t kApChannel = 6;
@@ -111,9 +109,6 @@ const App::Config kConfig{
     .factoryResetWifiHoldMs = kFactoryResetWifiHoldMs,
     .factoryResetAllHoldMs = kFactoryResetAllHoldMs,
     .statusLedPin = kStatusLedPin,
-    .statusLedBrightnessPct = kStatusLedBrightnessPct,
-    .ledApOn = kLedTurquoise,
-    .ledApOff = kLedGreen,
     .wifi = {.ssid = secrets::kWifiSsid,
              .password = secrets::kWifiPassword,
              .hostname = kHostname,

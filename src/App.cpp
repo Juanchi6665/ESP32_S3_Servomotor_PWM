@@ -12,7 +12,7 @@ App::App(const Config &c)
       rtc_(c.rtcSdaPin, c.rtcSclPin),
       clock_(rtc_),
       factoryReset_(c.factoryResetPin, c.factoryResetWifiHoldMs, c.factoryResetAllHoldMs),
-      statusLed_(c.statusLedPin, c.statusLedBrightnessPct),
+      statusLed_(c.statusLedPin),
       door_(servo_, settings_, clock_),
       relays_(c.relay1Pin, c.relay2Pin, settings_, clock_),
       closeSensor_(c.closeSensorPin, settings_),
@@ -39,8 +39,9 @@ App::App(const Config &c)
 
 void App::begin() {
   const uint32_t now = millis();
-  statusLed_.begin();  // LED apagado hasta que haya estado de Wi-Fi
+  statusLed_.begin();  // LED apagado hasta la prueba de colores
   settings_.begin();
+  statusLed_.setBrightness(settings_.get().led.brightnessPct);
   relays_.begin();  // cuanto antes: las dos salidas del par apagadas
   clock_.setOffsetMinutes(settings_.get().tzOffsetMin);
   door_.begin(now);  // coloca el servo en el último estado guardado
@@ -61,6 +62,7 @@ void App::begin() {
     LOGW("mdns", "No se pudo iniciar mDNS (se puede entrar por IP)");
   }
   lastHeartbeatMs_ = now;
+  ledBootMs_ = millis();  // la prueba de colores empieza al terminar el arranque
 }
 
 void App::update(uint32_t now) {
@@ -84,26 +86,55 @@ void App::update(uint32_t now) {
   firmware_.update(now, web_.running());  // confirma un firmware nuevo si funciona
 }
 
-bool App::stationConnected() const {
-  return station_.status().link == StationManager::LinkState::Connected;
+// Datos para LedRules (qué color toca: ver la tabla en LedRules.h).
+led_rules::Inputs App::ledInputs(uint32_t now, const Settings &cfg) const {
+  led_rules::Inputs in;
+  in.sinceBootMs = now - ledBootMs_;
+  switch (factoryReset_.stage(now)) {
+    case FactoryReset::Stage::Holding: in.button = led_rules::ButtonStage::Holding; break;
+    case FactoryReset::Stage::WifiReady: in.button = led_rules::ButtonStage::WifiReady; break;
+    case FactoryReset::Stage::AllReady: in.button = led_rules::ButtonStage::AllReady; break;
+    case FactoryReset::Stage::Idle:
+    default: break;
+  }
+  // Modo noche: solo con hora válida (sin hora no se sabe si es de noche).
+  const TimeKeeper::LocalTime local = clock_.now();
+  in.night = cfg.led.nightOff && local.valid &&
+             led_rules::inNightWindow(local.minuteOfDay, cfg.led.nightStartMin, cfg.led.nightEndMin);
+  // Alarma = Entrada 1 habilitada y en su nivel activo ("solo fechas anuladas" no cuenta).
+  const InputSettings &alarm = cfg.inputs[0];
+  in.alarm = alarm.enabled && input_rules::isActiveLevel(inputs_.high(0), alarm.activeLow);
+  // Apertura: el par de relés; si está deshabilitado, el servo; sin ninguno, "cerrado".
+  if (actuators_.isEnabled(ActuatorId::Relay1)) {
+    in.open = actuators_.stateOf(ActuatorId::Relay1) != DoorState::Closed;
+    in.closePending = actuators_.closePending(ActuatorId::Relay1);
+    in.moving = relays_.status().active != ActuatorCommand::None;  // pulso (o su tiempo muerto)
+  } else if (actuators_.isEnabled(ActuatorId::Servo)) {
+    in.open = actuators_.stateOf(ActuatorId::Servo) != DoorState::Closed;  // manual = abierto
+    in.closePending = actuators_.closePending(ActuatorId::Servo);
+    in.moving = servo_.moving();
+  }
+  in.sensorEnabled = cfg.closeSensorEnabled;
+  in.doorClosed = closeSensor_.active();
+  return in;
 }
 
-// LED de estado del Wi-Fi:
-//   AP encendido, nadie conectado      -> color "AP encendido" parpadeando lento
-//   AP encendido, algún dispositivo    -> color "AP encendido" fijo
-//   AP apagado, sin la otra red        -> color "AP apagado" parpadeando lento
-//   AP apagado, conectado a otra red   -> color "AP apagado" fijo
-// ("AP apagado" incluye cuando está reintentando arrancar tras un fallo.)
 void App::updateStatusLed(uint32_t now) {
-  if (wifi_.ready()) {
-    statusLed_.show(config_.ledApOn,
-                    wifi_.clientCount() > 0 ? StatusLed::Pattern::Solid : StatusLed::Pattern::SlowBlink,
-                    now);
-  } else {
-    statusLed_.show(config_.ledApOff,
-                    stationConnected() ? StatusLed::Pattern::Solid : StatusLed::Pattern::SlowBlink,
-                    now);
+  if (!ledEvaluated_ || now - lastLedEvalMs_ >= kLedEvalMs) {
+    lastLedEvalMs_ = now;
+    const Settings cfg = settings_.get();
+    statusLed_.setBrightness(cfg.led.brightnessPct);
+    const led_rules::Inputs in = ledInputs(now, cfg);
+    const led_rules::Output out = led_rules::decide(in);
+    const bool changed = !ledEvaluated_ || out.color != led_.color || out.pattern != led_.pattern;
+    if (changed && in.sinceBootMs >= 3 * led_rules::kBootStepMs) {
+      LOGI("led", "%s %s: %s", led_rules::colorName(out.color), led_rules::patternName(out.pattern),
+           out.meaning);
+    }
+    led_ = out;
+    ledEvaluated_ = true;
   }
+  statusLed_.show(led_rules::rgb(led_.color), led_.pattern, now);
 }
 
 void App::printHeartbeat(uint32_t now) {
@@ -170,8 +201,9 @@ void App::printSummary() {
                   static_cast<unsigned long>(po.pwmFrequencyHz), po.pwmDutyPercent, po.pwmRampMs,
                   rs.pwmReady ? "LEDC OK" : "LEDC ERROR");
   }
-  Serial.printf("Sensor cierre   : GPIO%u %s, %s\n", closeSensor_.pin(),
-                closeSensor_.active() ? "ACTIVADO" : "no activado",
+  Serial.printf("Sensor cierre   : GPIO%u en %s = puerta %s (puerta %s con BAJO), %s\n", closeSensor_.pin(),
+                closeSensor_.pinHigh() ? "ALTO" : "BAJO", closeSensor_.active() ? "CERRADA" : "abierta",
+                closeSensor_.openLow() ? "abierta" : "cerrada",
                 cfg.closeSensorEnabled ? "habilitado (cerrar exige sensor)" : "deshabilitado (no bloquea)");
   for (size_t i = 0; i < kInputCount; ++i) {
     Serial.printf("Entrada %u       : %s - GPIO%u %s (%s, activa en %s)%s\n", static_cast<unsigned>(i + 1),
@@ -182,6 +214,9 @@ void App::printSummary() {
                   : cfg.inputs[i].holidaysOnly ? " (solo fechas anuladas)"
                                                : "");
   }
+  Serial.printf("LED             : %s %s - %s (brillo %u %%%s)\n", led_rules::colorName(led_.color),
+                led_rules::patternName(led_.pattern), led_.meaning, cfg.led.brightnessPct,
+                cfg.led.nightOff ? ", modo noche" : "");
   Serial.printf("Usuario web     : %s\n",
                 users_.enabled() ? "activado (solo pantalla Control)" : "desactivado (Admin le pone contrasena en Ajustes)");
   Serial.printf("Valores fabrica : GPIO%u a GND %lu s = solo Wi-Fi, %lu s = todo (o desde la web)\n",

@@ -13,8 +13,10 @@
 //   Abrir  = salida 1 encendida durante el tiempo de apertura y después apagada
 //   Cerrar = salida 2 encendida durante el tiempo de cierre y después apagada
 //   Reposo = las dos apagadas
-// Nunca las dos a la vez: lo garantiza PulseSequencer (un solo pulso; una
-// orden contraria corta el pulso y deja un tiempo muerto antes del otro).
+// Nunca las dos a la vez: lo garantiza PulseSequencer (un solo pulso y un
+// tiempo muerto entre una salida y la otra). Orden contraria durante un pulso:
+// según Settings::pairReverse (esperar al final, volver lo recorrido o cortar
+// y pulso completo; ver PulseSequencer.h).
 //
 // Tipo de salida (Settings::pairOutput.kind, las dos iguales):
 //   Relé: encendido/apagado, con el "activo en BAJO" de cada relé.
@@ -37,6 +39,8 @@ class RelayPair : public Actuator {
     bool pwmReady = false;                              // PWM: LEDC asignado
     ActuatorCommand active = ActuatorCommand::None;     // pulso en curso o en espera
     bool deadTime = false;                              // esperando el tiempo muerto
+    ActuatorCommand queued = ActuatorCommand::None;     // orden para el final del pulso (Esperar)
+    ReverseMode mode = ReverseMode::Wait;
     uint32_t remainingMs = 0;
     uint16_t level1 = 0;  // ‰ de la salida 1 (abrir)
     uint16_t level2 = 0;  // ‰ de la salida 2 (cerrar)
@@ -52,7 +56,7 @@ class RelayPair : public Actuator {
   void close(const char *source) override;
   DoorState state() const override;  // última orden aceptada
   bool ready() const override { return true; }
-  void applySettings() override;     // tipo, tiempos, PWM, niveles activos y habilitado
+  void applySettings() override;     // tipo, tiempos, PWM, modo, niveles activos y habilitado
 
   bool relay1Energized() const;  // salida 1 encendida ahora (nivel > 0)
   bool relay2Energized() const;
@@ -78,6 +82,7 @@ class RelayPair : public Actuator {
   PulseSequencer sequencer_;
   PulseSequencer::Levels levels_;  // lo que hay ahora en las salidas
   PairOutputSettings output_;      // copia de la configuración (tiempos de cada pulso)
+  ReverseMode reverse_ = ReverseMode::Wait;  // orden contraria durante un pulso
   OutputKind hwKind_ = OutputKind::Relay;  // cómo están configurados los pines
   uint32_t hwHz_ = 0;
   bool pwmReady_ = false;

@@ -13,8 +13,8 @@ using http::Activity;
 
 namespace {
 // 6 nombres de hasta 24 bytes codificados (%XX = ×3) + flags + 6 asociaciones
-// + 7 campos del par (≈ 80 B) + 3 "i<N>enabled" y 3 "i<N>activeLow" (≈ 85 B)
-// ≈ 905 B en el peor caso (< 1024: queda poco margen).
+// + 8 campos del par (≈ 93 B) + 3 "i<N>enabled" y 3 "i<N>activeLow" (≈ 85 B)
+// ≈ 916 B en el peor caso (< 1024: queda poco margen).
 constexpr size_t kMaxIoBody = SecureWebServer::kMaxBodyBytes;
 
 const char *commandName(ActuatorCommand c) {
@@ -86,6 +86,26 @@ bool readNumber(const char *body, const char *key, uint32_t maxValue, T &out) {
 }
 
 const char *kindName(OutputKind kind) { return kind == OutputKind::Pwm ? "pwm" : "relay"; }
+
+const char *reverseName(ReverseMode mode) {
+  switch (mode) {
+    case ReverseMode::Return: return "return";
+    case ReverseMode::Cut: return "cut";
+    case ReverseMode::Wait:
+    default: return "wait";
+  }
+}
+
+bool parseReverse(const char *text, ReverseMode &out) {
+  const ReverseMode modes[] = {ReverseMode::Wait, ReverseMode::Return, ReverseMode::Cut};
+  for (ReverseMode m : modes) {
+    if (strcmp(text, reverseName(m)) == 0) {
+      out = m;
+      return true;
+    }
+  }
+  return false;
+}
 }  // namespace
 
 IoApi::IoApi(SettingsStore &settings, ActuatorBank &actuators, RelayPair &relays, InputManager &inputs,
@@ -132,6 +152,8 @@ void IoApi::writeStatus(JsonWriter &json) const {
   json.boolean("pwmReady", pulse.pwmReady);
   json.string("active", commandName(pulse.active));  // pulso en curso o esperando el tiempo muerto
   json.boolean("deadTime", pulse.deadTime);
+  json.string("queued", commandName(pulse.queued));  // orden para el final del pulso (Esperar)
+  json.string("mode", reverseName(pulse.mode));
   json.number("remainingMs", pulse.remainingMs);
   json.number("out1", pulse.level1);  // ‰ (0 = apagada)
   json.number("out2", pulse.level2);
@@ -150,7 +172,9 @@ void IoApi::writeStatus(JsonWriter &json) const {
   json.beginObject("sensor");  // sensor de cierre (GPIO5)
   json.number("pin", sensor_.pin());
   json.boolean("enabled", cfg.closeSensorEnabled);
-  json.boolean("active", sensor_.active());
+  json.boolean("active", sensor_.active());  // activado = puerta cerrada (según la polaridad)
+  json.boolean("high", sensor_.pinHigh());
+  json.boolean("openLow", sensor_.openLow());
   json.end();
 
   json.beginArray("inputs");
@@ -173,6 +197,7 @@ esp_err_t IoApi::sendIo(httpd_req_t *req, const Settings &cfg) {
   json.beginObject();
   json.number("nameMax", kIoNameSize - 1);
   json.boolean("sensorEnabled", cfg.closeSensorEnabled);
+  json.boolean("sensorOpenLow", cfg.closeSensorOpenLow);  // true = puerta abierta con el pin en BAJO
   json.number("sensorPin", sensor_.pin());
   json.beginArray("actuators");
   for (size_t i = 0; i < kActuatorCount; ++i) {
@@ -197,6 +222,7 @@ esp_err_t IoApi::sendIo(httpd_req_t *req, const Settings &cfg) {
   json.number("hz", p.pwmFrequencyHz);
   json.number("duty", p.pwmDutyPercent);
   json.number("ramp", p.pwmRampMs);
+  json.string("mode", reverseName(cfg.pairReverse));
   json.end();
   json.beginArray("inputs");
   for (size_t i = 0; i < kInputCount; ++i) {
@@ -251,6 +277,9 @@ esp_err_t IoApi::postIo(http::Request &request) {
   if (!readFlag(body, "sensorEnabled", next.closeSensorEnabled)) {
     return http::sendJsonError(req, "400 Bad Request", "sensorEnabled");
   }
+  if (!readFlag(body, "sensorOpenLow", next.closeSensorOpenLow)) {
+    return http::sendJsonError(req, "400 Bad Request", "sensorOpenLow");
+  }
 
   PairOutputSettings &p = next.pairOutput;
   char kind[8];
@@ -275,6 +304,10 @@ esp_err_t IoApi::postIo(http::Request &request) {
   }
   if (!readNumber(body, "pramp", PairOutputSettings::kMaxRampMs, p.pwmRampMs)) {
     return http::sendJsonError(req, "400 Bad Request", "rampa fuera de 0-10000 ms");
+  }
+  char mode[8];
+  if (!http::formField(body, "pmode", mode, sizeof(mode)) || !parseReverse(mode, next.pairReverse)) {
+    return http::sendJsonError(req, "400 Bad Request", "modo de orden contraria no válido");
   }
 
   for (size_t i = 0; i < kInputCount; ++i) {
@@ -301,6 +334,7 @@ esp_err_t IoApi::postIo(http::Request &request) {
   if (error != nullptr) return http::sendJsonError(req, "400 Bad Request", error);
   if (!settings_.save(next)) return http::sendJsonError(req, "500 Internal Server Error", "nvs");
 
+  sensor_.applySettings();     // polaridad del sensor (antes que el banco: cierres pendientes)
   actuators_.applySettings();  // p. ej. par deshabilitado o cambio relé/PWM: corta el pulso
   LOGI("cfg", "Entradas y salidas guardadas desde la web");
   return sendIo(req, next);

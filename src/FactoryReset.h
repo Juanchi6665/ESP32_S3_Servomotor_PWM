@@ -28,6 +28,9 @@
 class FactoryReset {
  public:
   enum class Scope : uint8_t { None = 0, Wifi = 1, All = 2 };
+  // Lo que pasaría con el botón ahora (para el LED). WifiReady/AllReady también
+  // mientras hay un borrado pedido (pin o web) esperando a ejecutarse.
+  enum class Stage : uint8_t { Idle, Holding, WifiReady, AllReady };
 
   FactoryReset(uint8_t pin, uint32_t wifiHoldMs, uint32_t allHoldMs)
       : input_(pin, kDebounceMs), wifiHoldMs_(wifiHoldMs), allHoldMs_(allHoldMs) {}
@@ -35,6 +38,7 @@ class FactoryReset {
   void begin();
   void request(Scope scope, const char *source);  // thread-safe
   void update(uint32_t nowMs);  // solo desde loop(): lee el pin y ejecuta el borrado
+  Stage stage(uint32_t nowMs) const;  // solo desde loop()
 
   uint8_t pin() const { return input_.pin(); }
   uint32_t wifiHoldSeconds() const { return wifiHoldMs_ / 1000; }

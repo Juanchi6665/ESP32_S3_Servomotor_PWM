@@ -170,6 +170,162 @@ static void test_millis_wraparound() {
   assertLevels(0, 0, s.update(start + 1000));
 }
 
+// --- Orden contraria según el modo (ReverseMode) ---
+
+static void test_wait_mode_queues_opposite_until_end() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Wait);
+  s.start(kClose, relay(5000), 3000, ReverseMode::Wait);  // a mitad: se guarda
+  TEST_ASSERT_EQUAL(Seq::Phase::Pulsing, s.phase());
+  TEST_ASSERT_EQUAL(kOpen, s.active());
+  TEST_ASSERT_EQUAL(kClose, s.queued());
+  assertLevels(1000, 0, s.update(4999));  // la apertura sigue entera
+  assertLevels(0, 0, s.update(5000));     // terminó: tiempo muerto antes de cerrar
+  TEST_ASSERT_EQUAL(Seq::Phase::DeadTime, s.phase());
+  TEST_ASSERT_EQUAL(kClose, s.active());
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.queued());
+  assertLevels(0, 0, s.update(5199));
+  assertLevels(0, 1000, s.update(5200));   // cierre completo
+  assertLevels(0, 1000, s.update(10199));
+  assertLevels(0, 0, s.update(10200));
+  TEST_ASSERT_EQUAL(kClose, s.endpoint());
+  TEST_ASSERT_EQUAL_UINT32(0, s.travelMs());
+}
+
+static void test_wait_mode_same_direction_cancels_queue() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Wait);
+  s.start(kClose, relay(5000), 1000, ReverseMode::Wait);
+  s.start(kOpen, relay(5000), 2000, ReverseMode::Wait);  // se arrepiente: anula el cierre
+  TEST_ASSERT_EQUAL(ActuatorCommand::None, s.queued());
+  TEST_ASSERT_EQUAL_UINT32(3000, s.remainingMs(2000));  // no se alarga
+  assertLevels(0, 0, s.update(5000));
+  assertLevels(0, 0, s.update(5300));
+  TEST_ASSERT_EQUAL(Seq::Phase::Idle, s.phase());
+  TEST_ASSERT_EQUAL(kOpen, s.endpoint());
+}
+
+static void test_wait_mode_back_to_reached_end_needs_no_pulse() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(1000), 0, ReverseMode::Wait);
+  s.start(kClose, relay(1000), 500, ReverseMode::Wait);
+  assertLevels(0, 0, s.update(1000));  // abrió entera; el cierre espera el tiempo muerto
+  TEST_ASSERT_EQUAL(Seq::Phase::DeadTime, s.phase());
+  s.start(kOpen, relay(1000), 1100, ReverseMode::Wait);  // ya está abierta: nada que hacer
+  TEST_ASSERT_EQUAL(Seq::Phase::Idle, s.phase());
+  assertLevels(0, 0, s.update(1300));
+  assertLevels(0, 0, s.update(3000));
+}
+
+static void test_return_mode_goes_back_elapsed_time() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Return);
+  assertLevels(1000, 0, s.update(3000));
+  s.start(kClose, relay(8000), 3000, ReverseMode::Return);  // llevaba 3 s abriendo
+  TEST_ASSERT_EQUAL(Seq::Phase::DeadTime, s.phase());
+  TEST_ASSERT_EQUAL_UINT32(3000, s.pulseMs());  // no los 8 s del cierre completo
+  TEST_ASSERT_EQUAL_UINT32(200 + 3000, s.remainingMs(3000));
+  assertLevels(0, 0, s.update(3199));
+  assertLevels(0, 1000, s.update(3200));
+  assertLevels(0, 1000, s.update(6199));
+  assertLevels(0, 0, s.update(6200));
+  TEST_ASSERT_EQUAL(kClose, s.endpoint());
+  TEST_ASSERT_EQUAL_UINT32(0, s.travelMs());
+}
+
+static void test_return_mode_nested_reversals_keep_travel() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Return);
+  s.start(kClose, relay(5000), 3000, ReverseMode::Return);  // 3 s abierto: vuelve 3 s
+  assertLevels(0, 1000, s.update(3200));
+  s.start(kOpen, relay(5000), 4200, ReverseMode::Return);   // 1 s cerrando: quedan 2 s abiertos
+  TEST_ASSERT_EQUAL_UINT32(2000, s.travelMs());
+  TEST_ASSERT_EQUAL_UINT32(3000, s.pulseMs());  // 5 s completos - 2 s ya abiertos
+  assertLevels(0, 0, s.update(4399));
+  assertLevels(1000, 0, s.update(4400));
+  assertLevels(1000, 0, s.update(7399));
+  assertLevels(0, 0, s.update(7400));
+  TEST_ASSERT_EQUAL(kOpen, s.endpoint());
+  TEST_ASSERT_EQUAL_UINT32(0, s.travelMs());
+}
+
+static void test_return_mode_without_known_end_uses_full_pulse() {
+  Seq s;  // sin resetAt: no se sabe dónde está
+  s.start(kOpen, relay(5000), 0, ReverseMode::Return);
+  s.start(kClose, relay(5000), 1000, ReverseMode::Return);
+  TEST_ASSERT_EQUAL_UINT32(5000, s.pulseMs());
+}
+
+static void test_cut_mode_gives_full_pulse() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Cut);
+  s.start(kClose, relay(5000), 1000, ReverseMode::Cut);
+  TEST_ASSERT_EQUAL(Seq::Phase::DeadTime, s.phase());
+  TEST_ASSERT_EQUAL_UINT32(5000, s.pulseMs());
+  assertLevels(0, 0, s.update(1000));
+  assertLevels(0, 1000, s.update(1200));
+  assertLevels(0, 0, s.update(6200));
+  TEST_ASSERT_EQUAL(kClose, s.endpoint());
+}
+
+static void test_stop_keeps_travel_for_return() {
+  Seq s;
+  s.resetAt(kClose);
+  s.start(kOpen, relay(5000), 0, ReverseMode::Return);
+  s.stop(2000);  // deshabilitado a los 2 s
+  TEST_ASSERT_EQUAL(kClose, s.endpoint());
+  TEST_ASSERT_EQUAL_UINT32(2000, s.travelMs());
+  s.start(kClose, relay(5000), 3000, ReverseMode::Return);
+  TEST_ASSERT_EQUAL(Seq::Phase::Pulsing, s.phase());  // tiempo muerto ya cumplido
+  TEST_ASSERT_EQUAL_UINT32(2000, s.pulseMs());
+}
+
+static void test_return_short_pwm_pulse_is_a_lower_triangle() {
+  Seq s;
+  s.resetAt(kClose);
+  Seq::Timing pwm;
+  pwm.durationMs = 5000;
+  pwm.rampMs = 500;
+  pwm.level = 1000;
+  s.start(kOpen, pwm, 0, ReverseMode::Return);
+  s.start(kClose, pwm, 400, ReverseMode::Return);  // aún subiendo: vuelve 400 ms
+  TEST_ASSERT_EQUAL_UINT32(400, s.pulseMs());
+  s.update(600);                           // empieza tras el tiempo muerto
+  assertLevels(0, 400, s.update(800));     // a mitad: min(subida, bajada) = 200/500
+  assertLevels(0, 0, s.update(1000));
+}
+
+static void test_never_both_outputs_on_any_mode() {
+  const ReverseMode modes[] = {ReverseMode::Wait, ReverseMode::Return, ReverseMode::Cut};
+  for (ReverseMode mode : modes) {
+    Seq s;
+    s.resetAt(kClose);
+    ActuatorCommand last = ActuatorCommand::None;
+    uint32_t lastOffMs = 0;
+    for (uint32_t now = 0; now < 30000; now += 10) {
+      if (now % 370 == 0) s.start(kOpen, relay(900), now, mode);
+      if (now % 530 == 0) s.start(kClose, relay(700), now, mode);
+      const Seq::Levels l = s.update(now);
+      TEST_ASSERT_TRUE(l.open == 0 || l.close == 0);
+      // Cambio de salida: al menos el tiempo muerto con las dos apagadas.
+      const ActuatorCommand on = l.open ? kOpen : (l.close ? kClose : ActuatorCommand::None);
+      if (on != ActuatorCommand::None) {
+        if (last != ActuatorCommand::None && on != last) {
+          TEST_ASSERT_TRUE(now - lastOffMs >= Seq::kDeadTimeMs);
+        }
+        last = on;
+        lastOffMs = now + 10;  // si en la próxima vuelta está apagada, se apagó entre medias
+      }
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_timing_from_settings);
@@ -182,5 +338,15 @@ int main() {
   RUN_TEST(test_stop_cuts_and_drops_queue);
   RUN_TEST(test_never_both_outputs_on);
   RUN_TEST(test_millis_wraparound);
+  RUN_TEST(test_wait_mode_queues_opposite_until_end);
+  RUN_TEST(test_wait_mode_same_direction_cancels_queue);
+  RUN_TEST(test_wait_mode_back_to_reached_end_needs_no_pulse);
+  RUN_TEST(test_return_mode_goes_back_elapsed_time);
+  RUN_TEST(test_return_mode_nested_reversals_keep_travel);
+  RUN_TEST(test_return_mode_without_known_end_uses_full_pulse);
+  RUN_TEST(test_cut_mode_gives_full_pulse);
+  RUN_TEST(test_stop_keeps_travel_for_return);
+  RUN_TEST(test_return_short_pwm_pulse_is_a_lower_triangle);
+  RUN_TEST(test_never_both_outputs_on_any_mode);
   return UNITY_END();
 }

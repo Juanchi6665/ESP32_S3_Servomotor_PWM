@@ -89,8 +89,11 @@ static void test_default_input1_is_old_alarm() {
                     input_rules::commandOnEdge(in1.bindings[static_cast<int>(ActuatorId::Servo)], kRose));
   TEST_ASSERT_EQUAL(ActuatorCommand::Open,
                     input_rules::commandOnEdge(in1.bindings[static_cast<int>(ActuatorId::Servo)], kFell));
-  TEST_ASSERT_EQUAL(ActuatorCommand::None,
+  // Alarma puesta = cerrar los relés; alarma quitada = abrirlos.
+  TEST_ASSERT_EQUAL(ActuatorCommand::Close,
                     input_rules::commandOnEdge(in1.bindings[static_cast<int>(ActuatorId::Relay1)], kRose));
+  TEST_ASSERT_EQUAL(ActuatorCommand::Open,
+                    input_rules::commandOnEdge(in1.bindings[static_cast<int>(ActuatorId::Relay1)], kFell));
 }
 
 int main() {

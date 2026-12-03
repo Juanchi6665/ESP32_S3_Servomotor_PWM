@@ -17,6 +17,7 @@
 //     a<N>enabled, a<N>scheduled    N = 0 servo, 1 par de relés (el relé 2 = salida de cerrar)
 //     a1activeLow, a2activeLow      nivel activo de cada módulo de relé (solo tipo relé)
 //     sensorEnabled                 sensor de cierre (GPIO5) habilitado: 1/0
+//     sensorOpenLow                 1 = puerta ABIERTA con el pin en BAJO; 0 = CERRADA (defecto)
 //     i<N>name, i<N>enabled, i<N>activeLow, i<N>holidays   N = 0..2 (entradas 1-3)
 //       activeLow = 1: la entrada está activa con el pin en BAJO (0: en ALTO)
 //     i<N>b<M> = "none" | "<open|close>,<return|high>"   M = 0 servo, 1 par de relés
@@ -25,6 +26,8 @@
 //     popen, pclose                 tiempos de los pulsos en DÉCIMAS de segundo (1-6000)
 //     psame                         1 = cerrar usa el tiempo de apertura
 //     phz, pduty, pramp             PWM: Hz (100-40000), % (1-100), ms de rampa (0-10000)
+//     pmode = wait | return | cut   orden contraria durante un pulso: esperar al final,
+//                                   volver lo recorrido o cortar y pulso completo
 // Además aporta "actuators", "pulse", "relayLast", "sensor" e "inputs" a /api/state (writeStatus).
 class IoApi {
  public:

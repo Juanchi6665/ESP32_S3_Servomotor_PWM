@@ -14,6 +14,15 @@ void writeRelay(uint8_t pin, bool energized, bool activeLow) {
 }
 
 const char *kindName(OutputKind kind) { return kind == OutputKind::Pwm ? "PWM" : "rele"; }
+
+const char *reverseName(ReverseMode mode) {
+  switch (mode) {
+    case ReverseMode::Return: return "volver lo recorrido";
+    case ReverseMode::Cut: return "cortar y pulso completo";
+    case ReverseMode::Wait:
+    default: return "esperar al final";
+  }
+}
 }  // namespace
 
 RelayPair::RelayPair(uint8_t relay1Pin, uint8_t relay2Pin, SettingsStore &settings, const TimeKeeper &clock)
@@ -26,26 +35,36 @@ void RelayPair::begin() {
   activeLow2_ = s.actuator(ActuatorId::Relay2).activeLow;
   enabled_ = s.actuator(ActuatorId::Relay1).enabled;
   output_ = s.pairOutput;
+  reverse_ = s.pairReverse;
   setupHardware(output_.kind, output_.pwmFrequencyHz);
 
   prefs_.begin(kNvsNamespace, false);
   // isKey() primero: leer una clave inexistente imprime un error del framework.
   open_ = prefs_.isKey(kKeyState) && prefs_.getUChar(kKeyState) == 1;
   last_ = {open_ ? DoorState::Open : DoorState::Closed, "arranque", 0};
-  LOGI("rele", "%s (GPIO%u, abrir) / %s (GPIO%u, cerrar): %s, pulsos %u,%u s / %u,%u s, ultimo estado %s%s",
+  // Se supone que el motor está en el extremo de la última orden (sin pulso al arrancar).
+  sequencer_.resetAt(open_ ? ActuatorCommand::Open : ActuatorCommand::Close);
+  LOGI("rele",
+       "%s (GPIO%u, abrir) / %s (GPIO%u, cerrar): %s, pulsos %u,%u s / %u,%u s, orden contraria: %s, "
+       "ultimo estado %s%s",
        s.actuator(ActuatorId::Relay1).name, pin1_, s.actuator(ActuatorId::Relay2).name, pin2_,
        kindName(output_.kind), output_.openTenths / 10, output_.openTenths % 10,
-       output_.closePulseTenths() / 10, output_.closePulseTenths() % 10, open_ ? "ABIERTO" : "CERRADO",
-       enabled_ ? "" : " (deshabilitado)");
+       output_.closePulseTenths() / 10, output_.closePulseTenths() % 10, reverseName(reverse_),
+       open_ ? "ABIERTO" : "CERRADO", enabled_ ? "" : " (deshabilitado)");
 }
 
 void RelayPair::update() {
   std::lock_guard<std::mutex> lock(mutex_);
-  const bool wasActive = sequencer_.active() != ActuatorCommand::None;
+  const ActuatorCommand before = sequencer_.active();
+  const ActuatorCommand queued = sequencer_.queued();
   const PulseSequencer::Levels levels = sequencer_.update(millis());
   if (levels.open != levels_.open || levels.close != levels_.close) writeLevels(levels);
-  if (wasActive && sequencer_.active() == ActuatorCommand::None) {
+  const ActuatorCommand after = sequencer_.active();
+  if (before != ActuatorCommand::None && after == ActuatorCommand::None) {
     LOGI("rele", "pulso terminado: salidas apagadas");
+  } else if (queued != ActuatorCommand::None && after == queued) {
+    LOGI("rele", "pulso terminado: ahora %s (orden guardada), pulso de %lu ms",
+         queued == ActuatorCommand::Open ? "ABRIR" : "CERRAR", static_cast<unsigned long>(sequencer_.pulseMs()));
   }
 }
 
@@ -81,6 +100,8 @@ RelayPair::Status RelayPair::status() const {
   st.pwmReady = pwmReady_;
   st.active = sequencer_.active();
   st.deadTime = sequencer_.phase() == PulseSequencer::Phase::DeadTime;
+  st.queued = sequencer_.queued();
+  st.mode = reverse_;
   st.remainingMs = sequencer_.remainingMs(millis());
   st.level1 = levels_.open;
   st.level2 = levels_.close;
@@ -103,6 +124,7 @@ void RelayPair::applySettings() {
   const bool hardwareChanged =
       next.kind != hwKind_ || (next.kind == OutputKind::Pwm && next.pwmFrequencyHz != hwHz_);
   output_ = next;  // tiempos, ciclo útil y rampa: valen para el PRÓXIMO pulso
+  reverse_ = s.pairReverse;
 
   if (!enabled_ || hardwareChanged) {
     // Cortar antes de tocar los pines: nunca se reconfigura con una salida encendida.
@@ -124,18 +146,30 @@ void RelayPair::command(bool open, const char *source) {
   if (!enabled_) return;  // ActuatorBank ya lo filtra; por si acaso
   const ActuatorCommand cmd = open ? ActuatorCommand::Open : ActuatorCommand::Close;
   const uint32_t now = millis();
-  sequencer_.start(cmd, PulseSequencer::timingFor(output_, cmd), now);
+  // Misma dirección que el pulso en marcha: solo anula la orden guardada (Esperar).
+  const bool alreadyRunning =
+      sequencer_.phase() == PulseSequencer::Phase::Pulsing && sequencer_.active() == cmd;
+  sequencer_.start(cmd, PulseSequencer::timingFor(output_, cmd), now, reverse_);
   writeLevels(sequencer_.update(now));
   if (open != open_) {
     open_ = open;
     prefs_.putUChar(kKeyState, open ? 1 : 0);  // solo si cambia (la flash se desgasta)
   }
   last_ = {open ? DoorState::Open : DoorState::Closed, source, clock_.utcNow()};
-  const Settings s = settings_.get();
-  const uint16_t tenths = open ? output_.openTenths : output_.closePulseTenths();
-  LOGI("rele", "%s por %s: pulso de %u,%u s en %s%s", open ? "ABRIR" : "CERRAR", source, tenths / 10, tenths % 10,
-       s.actuator(open ? ActuatorId::Relay1 : ActuatorId::Relay2).name,
-       sequencer_.phase() == PulseSequencer::Phase::DeadTime ? " (tras el tiempo muerto)" : "");
+  const char *verb = open ? "ABRIR" : "CERRAR";
+  if (alreadyRunning) {
+    LOGI("rele", "%s por %s: ya en marcha; se anula la orden contraria guardada", verb, source);
+  } else if (sequencer_.queued() == cmd) {
+    LOGI("rele", "%s por %s: se hara al terminar el pulso en curso (%s)", verb, source, reverseName(reverse_));
+  } else if (sequencer_.active() == cmd) {
+    const Settings s = settings_.get();
+    LOGI("rele", "%s por %s: pulso de %lu ms en %s%s", verb, source,
+         static_cast<unsigned long>(sequencer_.pulseMs()),
+         s.actuator(open ? ActuatorId::Relay1 : ActuatorId::Relay2).name,
+         sequencer_.phase() == PulseSequencer::Phase::DeadTime ? " (tras el tiempo muerto)" : "");
+  } else {
+    LOGI("rele", "%s por %s: ya estaba en ese extremo, sin pulso", verb, source);
+  }
 }
 
 void RelayPair::setupHardware(OutputKind kind, uint32_t hz) {
